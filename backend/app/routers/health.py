@@ -1,0 +1,73 @@
+import json
+import time
+from fastapi import APIRouter, Depends
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.db import get_db
+from app.models import ActivityLog, Alert, Execution, User, Workflow
+from app.security import require_admin
+from app.services.n8n_client import N8NClient
+from app.services.sync_service import get_app_setting
+
+router = APIRouter(tags=["health"])
+
+
+@router.get("/api/health")
+async def health_check(db: Session = Depends(get_db)):
+    db_ok = False
+    try:
+        db.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+
+    setting = get_app_setting(db)
+    client = N8NClient(setting.n8n_base_url, setting.n8n_api_key)
+    n8n_ok, n8n_msg = await client.check_health()
+
+    return {
+        "status": "ok" if db_ok else "degraded",
+        "database": "connected" if db_ok else "error",
+        "n8n": {"connected": n8n_ok, "message": n8n_msg},
+        "hasApiKey": bool(setting.n8n_api_key),
+        "lastSyncAt": setting.last_sync_at.isoformat() if setting.last_sync_at else None,
+        "lastSyncStatus": setting.last_sync_status,
+        "lastSyncError": setting.last_sync_error,
+    }
+
+
+@router.get("/api/diagnostics")
+async def get_diagnostics(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    t0 = time.perf_counter()
+    db.execute(text("SELECT 1"))
+    db_ms = round((time.perf_counter() - t0) * 1000, 2)
+
+    setting = get_app_setting(db)
+    client = N8NClient(setting.n8n_base_url, setting.n8n_api_key)
+    t1 = time.perf_counter()
+    n8n_ok, n8n_msg = await client.check_health()
+    n8n_ms = round((time.perf_counter() - t1) * 1000, 2)
+
+    try:
+        sync_history = json.loads(setting.sync_history_json or "[]")
+    except Exception:
+        sync_history = []
+
+    return {
+        "database": {"status": "connected", "latencyMs": db_ms},
+        "n8n": {"connected": n8n_ok, "message": n8n_msg, "latencyMs": n8n_ms, "baseUrl": setting.n8n_base_url},
+        "counts": {
+            "workflows": db.query(Workflow).count(),
+            "executions": db.query(Execution).count(),
+            "alerts": db.query(Alert).count(),
+            "activityLogs": db.query(ActivityLog).count(),
+            "users": db.query(User).count(),
+        },
+        "sync": {
+            "lastSyncAt": setting.last_sync_at.isoformat() if setting.last_sync_at else None,
+            "lastSyncStatus": setting.last_sync_status,
+            "lastSyncError": setting.last_sync_error,
+            "history": sync_history[:5],
+        },
+    }

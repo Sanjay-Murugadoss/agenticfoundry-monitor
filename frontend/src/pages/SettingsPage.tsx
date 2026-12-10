@@ -1,0 +1,164 @@
+import React, { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Download } from 'lucide-react';
+import { api } from '../lib/api';
+
+export function SettingsPage() {
+  const qc = useQueryClient();
+  const [tab, setTab] = useState<'connection' | 'models' | 'diagnostics'>('connection');
+  const [form, setForm] = useState<any>({});
+  const [statusMsg, setStatusMsg] = useState('');
+
+  const { data: settings } = useQuery({
+    queryKey: ['settings'],
+    queryFn: async () => (await api.get('/settings')).data,
+  });
+
+  const { data: models = [] } = useQuery({
+    queryKey: ['models'],
+    queryFn: async () => (await api.get('/settings/models')).data,
+    enabled: tab === 'models',
+  });
+
+  const { data: diagnostics } = useQuery({
+    queryKey: ['diagnostics'],
+    queryFn: async () => (await api.get('/diagnostics')).data,
+    enabled: tab === 'diagnostics',
+  });
+
+  useEffect(() => {
+    if (settings) {
+      setForm({
+        n8n_base_url: settings.n8n_base_url || '',
+        n8n_api_key: settings.n8n_api_key_masked || '',
+        n8n_webhook_url: settings.n8n_webhook_url || '',
+        n8n_webhook_secret: settings.n8n_webhook_secret_masked || '',
+        timezone: settings.timezone || 'UTC',
+        currency: settings.currency || 'USD',
+        usd_to_inr_rate: settings.usd_to_inr_rate || 84.5,
+        daily_budget_usd: settings.daily_budget_usd || 5,
+        monthly_budget_usd: settings.monthly_budget_usd || 50,
+      });
+    }
+  }, [settings]);
+
+  const handleSave = async () => {
+    setStatusMsg('');
+    await api.patch('/settings', form);
+    setStatusMsg('Settings saved.');
+    await qc.invalidateQueries({ queryKey: ['settings'] });
+  };
+
+  const handleTest = async () => {
+    setStatusMsg('Testing n8n connection…');
+    const res = (await api.post('/settings/test-connection')).data;
+    setStatusMsg(res.connected ? '✔ n8n connected!' : `✖ Failed: ${res.message}`);
+  };
+
+  const downloadBundle = () => {
+    const blob = new Blob([JSON.stringify(diagnostics ?? {}, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'agenticfoundry-diagnostics.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-2">
+        {(['connection', 'models', 'diagnostics'] as const).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={`cosmos-input text-xs font-semibold cursor-pointer ${tab === t ? 'border-[var(--brand)] text-[var(--brand)]' : ''}`}
+          >
+            {t === 'connection' ? 'n8n & General' : t === 'models' ? 'Model Pricing & Budgets' : 'System Diagnostics'}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'connection' && (
+        <div className="af-card p-5 space-y-3 max-w-2xl">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs text-[var(--mut)]">n8n Cloud URL</label>
+              <input value={form.n8n_base_url || ''} onChange={(e) => setForm({ ...form, n8n_base_url: e.target.value })} className="cosmos-input w-full text-xs mt-1" />
+            </div>
+            <div>
+              <label className="text-xs text-[var(--mut)]">n8n API Key</label>
+              <input type="password" value={form.n8n_api_key || ''} onChange={(e) => setForm({ ...form, n8n_api_key: e.target.value })} className="cosmos-input w-full text-xs mt-1" />
+            </div>
+            <div>
+              <label className="text-xs text-[var(--mut)]">Webhook URL</label>
+              <input value={form.n8n_webhook_url || ''} onChange={(e) => setForm({ ...form, n8n_webhook_url: e.target.value })} className="cosmos-input w-full text-xs mt-1" />
+            </div>
+            <div>
+              <label className="text-xs text-[var(--mut)]">Webhook Secret</label>
+              <input type="password" value={form.n8n_webhook_secret || ''} onChange={(e) => setForm({ ...form, n8n_webhook_secret: e.target.value })} className="cosmos-input w-full text-xs mt-1" />
+            </div>
+            <div>
+              <label className="text-xs text-[var(--mut)]">Currency</label>
+              <select value={form.currency || 'USD'} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="cosmos-input w-full text-xs mt-1">
+                <option value="USD">USD ($)</option>
+                <option value="INR">INR (₹)</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-[var(--mut)]">Timezone</label>
+              <input value={form.timezone || 'UTC'} onChange={(e) => setForm({ ...form, timezone: e.target.value })} className="cosmos-input w-full text-xs mt-1" />
+            </div>
+          </div>
+
+          {statusMsg && <div className="text-xs text-[var(--brand)]">{statusMsg}</div>}
+
+          <div className="flex flex-wrap gap-2 pt-2">
+            <button onClick={handleSave} className="af-btn-pri px-4 py-2 text-xs">Save</button>
+            <button onClick={handleTest} className="cosmos-input text-xs font-semibold cursor-pointer">Test n8n connection</button>
+          </div>
+        </div>
+      )}
+
+      {tab === 'models' && (
+        <div className="af-card p-5 space-y-3">
+          <h3 className="text-xs font-semibold text-[var(--mut)]">Configured Model Pricing ($ per 1M tokens)</h3>
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="text-[var(--mut)] border-b border-[var(--bd)]">
+                <th className="py-2 pr-3">Model</th>
+                <th className="py-2 pr-3">Prompt $/1M</th>
+                <th className="py-2 pr-3">Completion $/1M</th>
+                <th className="py-2">Default</th>
+              </tr>
+            </thead>
+            <tbody>
+              {models.map((m: any) => (
+                <tr key={m.id} className="border-b border-[var(--bd)]/50">
+                  <td className="py-2 pr-3 font-mono">{m.model_name}</td>
+                  <td className="py-2 pr-3">${m.prompt_price_per_1m}</td>
+                  <td className="py-2 pr-3">${m.completion_price_per_1m}</td>
+                  <td className="py-2">{m.is_default ? '✔' : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === 'diagnostics' && (
+        <div className="af-card p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-semibold text-[var(--mut)]">Live System Diagnostics</h3>
+            <button onClick={downloadBundle} className="cosmos-input text-xs flex items-center gap-1.5 cursor-pointer">
+              <Download className="w-3.5 h-3.5" /> Download Sanitized Diagnostic Bundle (.json)
+            </button>
+          </div>
+          <pre className="font-mono text-xs bg-[var(--bg)] p-3 rounded-lg overflow-x-auto">
+            {JSON.stringify(diagnostics ?? {}, null, 2)}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}

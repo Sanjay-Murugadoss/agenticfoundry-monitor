@@ -1,0 +1,52 @@
+databases:
+  - name: agenticfoundry-db
+    plan: free
+
+services:
+  - type: web
+    name: agenticfoundry-backend
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.11"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: agenticfoundry-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FRONTEND_URL
+        fromService:
+          type: web
+          name: agenticfoundry-frontend
+          property: host
+      - key: N8N_BASE_URL
+        value: https://sanjayagenticfoundry.app.n8n.cloud
+      - key: N8N_TICKET_WEBHOOK_URL
+        value: https://sanjayagenticfoundry.app.n8n.cloud/webhook/smart-support-ticket
+      - key: N8N_API_KEY
+        sync: false
+      - key: N8N_WEBHOOK_SECRET
+        sync: false
+
+  - type: web
+    name: agenticfoundry-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install --include=dev && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: agenticfoundry-backend
+          property: host

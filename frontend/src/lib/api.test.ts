@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { normalizeApiBaseUrl } from './api';
+import { formatCurrency, formatTokens } from './format';
+
+describe('normalizeApiBaseUrl', () => {
+  it('falls back to localhost in dev when empty', () => {
+    expect(normalizeApiBaseUrl('')).toBe('http://localhost:8000/api');
+    expect(normalizeApiBaseUrl(undefined)).toBe('http://localhost:8000/api');
+  });
+
+  it('prepends https:// for bare Render hostnames', () => {
+    expect(normalizeApiBaseUrl('agenticfoundry-backend-xxxx.onrender.com')).toBe(
+      'https://agenticfoundry-backend-xxxx.onrender.com/api'
+    );
+  });
+
+  it('preserves https:// and avoids duplicate /api', () => {
+    expect(normalizeApiBaseUrl('https://my-api.onrender.com/api/')).toBe('https://my-api.onrender.com/api');
+    expect(normalizeApiBaseUrl('https://my-api.onrender.com/')).toBe('https://my-api.onrender.com/api');
+  });
+});
+
+describe('formatters', () => {
+  it('formats tokens and currency', () => {
+    expect(formatTokens(1820000)).toBe('1.82M');
+    expect(formatTokens(7400)).toBe('7.4K');
+    expect(formatCurrency(1.5, 'USD')).toBe('$1.50');
+    expect(formatCurrency(1, 'INR', 84.5)).toBe('₹84.50');
+  });
+});

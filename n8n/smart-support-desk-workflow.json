@@ -1,0 +1,73 @@
+{
+  "name": "Smart Support Desk",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smart-support-ticket",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "smart-support-ticket"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst isTest = Boolean(body.test || body.mode === 'test');\n\nconst customerName = String(body.customerName || 'Anonymous').trim();\nconst email = String(body.email || '').trim();\nconst subject = String(body.subject || 'General Inquiry').trim();\nconst message = String(body.message || '').trim();\nconst requestedCategory = String(body.category || '').trim();\n\nif (!isTest && (!email || !message)) {\n  return [{\n    json: {\n      valid: false,\n      error: 'Missing required fields: email and message are required.',\n      status: 'error',\n      executionId: $execution.id,\n      workflowId: $workflow.id\n    }\n  }];\n}\n\nconst text = `${subject} ${message}`.toLowerCase();\nlet category = requestedCategory || 'General';\nlet priority = 'normal';\n\nif (/billing|invoice|refund|charge|payment/.test(text)) {\n  category = requestedCategory || 'Billing';\n  priority = 'high';\n} else if (/outage|down|error|500|crash|broken|bug/.test(text)) {\n  category = requestedCategory || 'Technical';\n  priority = 'urgent';\n} else if (/feature|request|upgrade|pricing/.test(text)) {\n  category = requestedCategory || 'Sales';\n  priority = 'normal';\n}\n\nreturn [{\n  json: {\n    valid: true,\n    isTest,\n    ticketId: `TKT-${Date.now().toString(36).toUpperCase()}`,\n    customerName,\n    email: email || 'test@example.com',\n    subject,\n    category,\n    priority,\n    summary: `Classified as ${category} (${priority} priority) for ${customerName}.`,\n    executionId: $execution.id,\n    workflowId: $workflow.id,\n    tokens: {\n      prompt: 120,\n      completion: 45,\n      total: 165\n    }\n  }\n}];"
+      },
+      "id": "validate-and-classify",
+      "name": "Validate & Classify Ticket",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.valid ? 200 : 400 }}"
+        }
+      },
+      "id": "respond-to-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [720, 300]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate & Classify Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Classify Ticket": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

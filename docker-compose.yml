@@ -1,0 +1,33 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-sqlite:///./n8n_monitor.db}
+      - JWT_SECRET=${JWT_SECRET:-local-dev-secret-change-in-prod}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
+      - N8N_BASE_URL=${N8N_BASE_URL:-https://sanjayagenticfoundry.app.n8n.cloud}
+      - N8N_API_KEY=${N8N_API_KEY:-}
+      - N8N_TICKET_WEBHOOK_URL=${N8N_TICKET_WEBHOOK_URL:-https://sanjayagenticfoundry.app.n8n.cloud/webhook/smart-support-ticket}
+      - N8N_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET:-}
+    volumes:
+      - ./backend:/app
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_BASE_URL=${VITE_API_BASE_URL:-http://localhost:8000/api}
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    restart: unless-stopped
