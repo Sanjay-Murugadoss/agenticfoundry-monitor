@@ -9,7 +9,7 @@ export function ExecutionDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [tab, setTab] = useState<'formatted' | 'json'>('formatted');
+  const [tab, setTab] = useState<'formatted' | 'ocr' | 'json'>('formatted');
   const [selectedNode, setSelectedNode] = useState<any | null>(null);
   const [retryMsg, setRetryMsg] = useState('');
   const [copied, setCopied] = useState(false);
@@ -172,13 +172,19 @@ export function ExecutionDetailPage() {
               onClick={() => setTab('formatted')}
               className={`cosmos-input text-xs font-semibold cursor-pointer ${tab === 'formatted' ? 'border-[var(--brand)] text-[var(--brand)]' : ''}`}
             >
-              Formatted
+              Formatted Parts & Jobs
+            </button>
+            <button
+              onClick={() => setTab('ocr')}
+              className={`cosmos-input text-xs font-semibold cursor-pointer ${tab === 'ocr' ? 'border-[var(--brand)] text-[var(--brand)]' : ''}`}
+            >
+              PP-OCR Text
             </button>
             <button
               onClick={() => setTab('json')}
               className={`cosmos-input text-xs font-semibold cursor-pointer ${tab === 'json' ? 'border-[var(--brand)] text-[var(--brand)]' : ''}`}
             >
-              JSON
+              Raw JSON
             </button>
           </div>
           <div className="flex gap-2">
@@ -191,7 +197,11 @@ export function ExecutionDetailPage() {
           </div>
         </div>
 
-        {tab === 'json' || !ex.output || typeof ex.output !== 'object' ? (
+        {tab === 'ocr' ? (
+          <pre className="font-mono text-xs bg-[var(--bg)] p-3 rounded-lg overflow-x-auto whitespace-pre-wrap">
+            {ex.output?.ocrTextPreview || 'No PP-OCR text preview recorded for this run.'}
+          </pre>
+        ) : tab === 'json' || !ex.output || typeof ex.output !== 'object' ? (
           <pre className="font-mono text-xs bg-[var(--bg)] p-3 rounded-lg overflow-x-auto">
             {JSON.stringify(ex.output ?? {}, null, 2)}
           </pre>

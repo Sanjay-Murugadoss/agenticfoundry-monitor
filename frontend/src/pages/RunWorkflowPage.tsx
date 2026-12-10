@@ -6,9 +6,10 @@ import { api, API_BASE_URL } from '../lib/api';
 
 export function RunWorkflowPage() {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<'upload' | 'presets'>('upload');
+  const [tab, setTab] = useState<'upload' | 'presets' | 'scheduler'>('upload');
   const [file, setFile] = useState<File | null>(null);
   const [vesselName, setVesselName] = useState('MV Pacific Horizon');
+  const [sourceConnector, setSourceConnector] = useState('Manual Upload');
   const [ticketingTarget, setTicketingTarget] = useState('Built-in Marine Desk');
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<any>(null);
@@ -74,6 +75,11 @@ export function RunWorkflowPage() {
     await qc.invalidateQueries({ queryKey: ['scheduler'] });
   };
 
+  const setSchedulerInterval = async (interval_min: number) => {
+    await api.post('/scheduler', { interval_min });
+    await qc.invalidateQueries({ queryKey: ['scheduler'] });
+  };
+
   const triggerCycleNow = async () => {
     setRunning(true);
     try {
@@ -94,7 +100,7 @@ export function RunWorkflowPage() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <div className="af-card p-5 space-y-4">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             onClick={() => setTab('upload')}
             className={`cosmos-input text-xs font-semibold cursor-pointer ${
@@ -109,7 +115,15 @@ export function RunWorkflowPage() {
               tab === 'presets' ? 'border-[var(--brand)] text-[var(--brand)]' : ''
             }`}
           >
-            Presets, Scheduler & API Calls
+            Marine Presets
+          </button>
+          <button
+            onClick={() => setTab('scheduler')}
+            className={`cosmos-input text-xs font-semibold cursor-pointer ${
+              tab === 'scheduler' ? 'border-[var(--brand)] text-[var(--brand)]' : ''
+            }`}
+          >
+            Scheduler & REST API
           </button>
         </div>
 
@@ -128,10 +142,20 @@ export function RunWorkflowPage() {
               />
             </label>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
                 <label className="text-[11px] text-[var(--mut)]">Vessel Name</label>
                 <input value={vesselName} onChange={(e) => setVesselName(e.target.value)} className="cosmos-input w-full text-xs mt-1" />
+              </div>
+              <div>
+                <label className="text-[11px] text-[var(--mut)]">Source Connector</label>
+                <select value={sourceConnector} onChange={(e) => setSourceConnector(e.target.value)} className="cosmos-input w-full text-xs mt-1">
+                  <option value="Manual Upload">Manual Upload</option>
+                  <option value="Google Drive">Google Drive</option>
+                  <option value="SharePoint">SharePoint</option>
+                  <option value="Box">Box</option>
+                  <option value="S3 / Azure / GCS">S3 / Azure / GCS</option>
+                </select>
               </div>
               <div>
                 <label className="text-[11px] text-[var(--mut)]">Ticketing Target</label>
@@ -155,39 +179,51 @@ export function RunWorkflowPage() {
         )}
 
         {tab === 'presets' && (
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <div className="text-xs font-semibold text-[var(--mut)]">1-Click Marine Manual Presets</div>
-              <div className="grid grid-cols-1 gap-2">
-                <button disabled={running} onClick={() => handlePresetRun('cargo-pump')} className="cosmos-input text-left text-xs font-semibold hover:border-[var(--brand)] cursor-pointer">
-                  ▶ MV Pacific Horizon — Cargo Pumping & Ballast Manual
-                </button>
-                <button disabled={running} onClick={() => handlePresetRun('main-engine')} className="cosmos-input text-left text-xs font-semibold hover:border-[var(--brand)] cursor-pointer">
-                  ▶ MT Ocean Vanguard — Main Engine & Aux Boiler Manual
-                </button>
-                <button disabled={running} onClick={() => handlePresetRun('inert-gas')} className="cosmos-input text-left text-xs font-semibold hover:border-[var(--brand)] cursor-pointer">
-                  ▶ MV Coral Star — Inert Gas & Deck Machinery Manual
-                </button>
-              </div>
-            </div>
+          <div className="space-y-2.5">
+            <div className="text-xs font-semibold text-[var(--mut)]">1-Click Marine Manual Presets</div>
+            <button disabled={running} onClick={() => handlePresetRun('cargo-pump')} className="cosmos-input w-full text-left text-xs font-semibold hover:border-[var(--brand)] cursor-pointer">
+              ▶ MV Pacific Horizon — Cargo Pumping & Ballast Manual
+            </button>
+            <button disabled={running} onClick={() => handlePresetRun('main-engine')} className="cosmos-input w-full text-left text-xs font-semibold hover:border-[var(--brand)] cursor-pointer">
+              ▶ MT Ocean Vanguard — Main Engine & Aux Boiler Manual
+            </button>
+            <button disabled={running} onClick={() => handlePresetRun('inert-gas')} className="cosmos-input w-full text-left text-xs font-semibold hover:border-[var(--brand)] cursor-pointer">
+              ▶ MV Coral Star — Inert Gas & Deck Machinery Manual
+            </button>
+          </div>
+        )}
 
-            <div className="p-3.5 rounded-xl bg-[var(--card2)] border border-[var(--bd)] space-y-2">
-              <div className="flex items-center justify-between">
+        {tab === 'scheduler' && (
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-[var(--card2)] border border-[var(--bd)] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-[var(--brand)]" /> Automated Scheduler
                 </span>
                 <button onClick={toggleScheduler} className="cosmos-input text-[11px] font-semibold cursor-pointer">
-                  {scheduler?.enabled ? `Enabled (every ${scheduler.interval_min}m)` : 'Paused'}
+                  {scheduler?.enabled ? 'ON' : 'OFF'}
                 </button>
               </div>
-              <button disabled={running} onClick={triggerCycleNow} className="cosmos-input text-xs font-semibold w-full cursor-pointer hover:border-[var(--brand)]">
-                Trigger Cycle Now
-              </button>
+              <div className="flex items-center gap-2">
+                <select
+                  value={scheduler?.interval_min || 15}
+                  onChange={(e) => setSchedulerInterval(Number(e.target.value))}
+                  className="cosmos-input text-xs"
+                >
+                  <option value={5}>Every 5m</option>
+                  <option value={15}>Every 15m</option>
+                  <option value={30}>Every 30m</option>
+                  <option value={60}>Every 60m</option>
+                </select>
+                <button disabled={running} onClick={triggerCycleNow} className="af-btn-pri px-3 py-1.5 text-xs flex-1">
+                  Trigger Cycle Now
+                </button>
+              </div>
             </div>
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[var(--mut)]">External API Call Snippets</span>
+                <span className="text-xs font-semibold text-[var(--mut)]">External REST Call API</span>
                 <div className="flex gap-1">
                   {(['curl', 'python', 'js'] as const).map((l) => (
                     <button

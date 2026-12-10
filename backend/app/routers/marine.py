@@ -32,6 +32,13 @@ class MaintenanceUpdateBody(BaseModel):
     assigned_engineer: Optional[str] = None
 
 
+class PartUpdateBody(BaseModel):
+    part_number: Optional[str] = None
+    part_name: Optional[str] = None
+    criticality: Optional[str] = None
+    review_status: Optional[str] = None
+
+
 class KnowledgeChatBody(BaseModel):
     question: str
     vessel_name: Optional[str] = None
@@ -152,6 +159,23 @@ def list_parts(
         }
         for p in rows
     ]
+
+
+@router.patch("/api/parts/{part_id}")
+def update_part(part_id: int, body: PartUpdateBody, db: Session = Depends(get_db)):
+    p = db.query(SparePart).filter(SparePart.id == part_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="Spare part not found")
+    if body.part_number is not None:
+        p.part_number = body.part_number.strip()
+    if body.part_name is not None:
+        p.part_name = body.part_name.strip()
+    if body.criticality in ("CRITICAL", "HIGH", "STANDARD"):
+        p.criticality = body.criticality
+    if body.review_status in ("approved", "pending", "needs_review", "rejected"):
+        p.review_status = body.review_status
+    db.commit()
+    return {"ok": True, "id": p.id, "part_number": p.part_number, "review_status": p.review_status}
 
 
 @router.get("/api/parts/export.csv")

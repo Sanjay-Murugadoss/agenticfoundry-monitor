@@ -29,12 +29,21 @@ def test_preset_run_parts_maintenance_knowledge_and_scheduler(client):
     assert run_resp.status_code == 200
     assert run_resp.json()["partsCount"] >= 2
 
-    # Parts & CSV export
+    # Parts & CSV export & inline update
     parts = client.get("/api/parts").json()
     assert len(parts) >= 3
+    pid = parts[0]["id"]
+    p_upd = client.patch(f"/api/parts/{pid}", json={"criticality": "CRITICAL", "review_status": "approved"})
+    assert p_upd.status_code == 200
+    assert p_upd.json()["review_status"] == "approved"
+
     csv_resp = client.get("/api/parts/export.csv")
     assert csv_resp.status_code == 200
     assert "Part Number" in csv_resp.text
+
+    # Role filtering via X-Act-As-User header
+    priya_m = client.get("/api/dashboard/metrics?range=7d", headers={"X-Act-As-User": "Priya"})
+    assert priya_m.status_code == 200
 
     # Maintenance & update
     jobs = client.get("/api/maintenance").json()

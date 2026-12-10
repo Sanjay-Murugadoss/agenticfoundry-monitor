@@ -13,6 +13,7 @@ export function ShipKnowledgePage() {
   const [vessel, setVessel] = useState('all');
   const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; text: string; citations?: any[] }[]>([]);
   const [asking, setAsking] = useState(false);
+  const [activeCitation, setActiveCitation] = useState<any | null>(null);
 
   const ask = async (qText?: string) => {
     const q = (qText ?? question).trim();
@@ -84,9 +85,14 @@ export function ShipKnowledgePage() {
                 {m.citations && m.citations.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 mt-2 pt-2 border-t border-[var(--bd)]">
                     {m.citations.map((c, cIdx) => (
-                      <span key={cIdx} className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[var(--brand)]/10 text-[var(--brand)]">
+                      <button
+                        type="button"
+                        key={cIdx}
+                        onClick={() => setActiveCitation(c)}
+                        className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[var(--brand)]/10 text-[var(--brand)] hover:bg-[var(--brand)]/20 cursor-pointer"
+                      >
                         [{c.manual_name} · Page {c.page_number}]
-                      </span>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -112,6 +118,20 @@ export function ShipKnowledgePage() {
             <Send className="w-3.5 h-3.5" /> {asking ? 'Searching…' : 'Ask'}
           </button>
         </form>
+
+        {activeCitation && (
+          <div className="p-3.5 rounded-xl bg-[var(--card2)] border border-[var(--brand)]/40 text-xs space-y-1">
+            <div className="flex items-center justify-between">
+              <strong>
+                {activeCitation.manual_name} · Page {activeCitation.page_number} ({activeCitation.vessel_name})
+              </strong>
+              <button onClick={() => setActiveCitation(null)} className="text-[var(--mut)] hover:text-[var(--tx)]">
+                Close
+              </button>
+            </div>
+            <p className="text-[var(--mut)] font-mono text-[11px]">{activeCitation.excerpt}</p>
+          </div>
+        )}
       </div>
     </div>
   );

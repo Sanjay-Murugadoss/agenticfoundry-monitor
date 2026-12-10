@@ -31,6 +31,12 @@ export const api = axios.create({
   withCredentials: false,
 });
 
+api.interceptors.request.use((config) => {
+  const role = localStorage.getItem('af_role_view') || 'Admin';
+  config.headers['X-Act-As-User'] = role;
+  return config;
+});
+
 const RETRY_DELAYS_MS = [2000, 4000];
 
 api.interceptors.response.use(
