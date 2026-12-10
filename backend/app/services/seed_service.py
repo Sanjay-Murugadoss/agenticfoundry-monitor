@@ -37,9 +37,10 @@ def ensure_seeded(db: Session) -> None:
         if not setting.n8n_webhook_secret and cfg.N8N_WEBHOOK_SECRET:
             setting.n8n_webhook_secret = cfg.N8N_WEBHOOK_SECRET
 
-    admin_email = os.getenv("ADMIN_EMAIL", "admin@example.com").lower().strip()
-    admin_password = os.getenv("ADMIN_PASSWORD", "admin123")
-    if not db.query(User).filter(User.email == admin_email).first():
+    admin_email = (os.getenv("ADMIN_EMAIL") or "admin@example.com").lower().strip()
+    admin_password = os.getenv("ADMIN_PASSWORD") or "admin123"
+    admin_user = db.query(User).filter(User.email == admin_email).first()
+    if not admin_user:
         db.add(
             User(
                 name="Admin",
@@ -49,6 +50,12 @@ def ensure_seeded(db: Session) -> None:
                 is_active=True,
             )
         )
+    else:
+        admin_user.role = "admin"
+        admin_user.is_active = True
+        if not admin_user.password_hash or not admin_user.password_hash.startswith("pbkdf2_sha256$"):
+            admin_user.password_hash = hash_password(admin_password)
+    db.commit()
 
     for name, p_price, c_price, is_def in DEFAULT_MODELS:
         if not db.query(ModelPricing).filter(ModelPricing.model_name == name).first():

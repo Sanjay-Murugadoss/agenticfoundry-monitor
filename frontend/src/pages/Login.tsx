@@ -17,7 +17,7 @@ export function Login() {
     setError('');
     setSubmitting(true);
     try {
-      await login(email, password);
+      await login(email.trim().toLowerCase(), password);
       navigate('/', { replace: true });
     } catch (err: any) {
       setError(err?.response?.data?.detail || 'Invalid email or password');
@@ -80,7 +80,19 @@ export function Login() {
           </button>
         </form>
 
-        <p className="text-[11px] text-[var(--mut)] text-center mt-5">
+        <button
+          type="button"
+          onClick={() => {
+            setEmail('admin@example.com');
+            setPassword('admin123');
+            setError('');
+          }}
+          className="w-full mt-3 cosmos-input text-xs font-semibold text-[var(--mut)] hover:text-[var(--brand)] hover:border-[var(--brand)] cursor-pointer"
+        >
+          Use demo admin (admin@example.com)
+        </button>
+
+        <p className="text-[11px] text-[var(--mut)] text-center mt-4">
           Forgot your password? Ask your admin to reset it.
         </p>
       </div>
