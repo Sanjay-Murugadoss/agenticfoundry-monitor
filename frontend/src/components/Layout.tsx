@@ -119,80 +119,17 @@ export function Layout() {
   return (
     <div className="min-h-screen flex flex-col">
       <header className="cosmos-header">
-        <div className="cosmos-container py-2 flex items-center justify-between gap-2 h-full">
-          <div className="flex items-center gap-2 min-w-0">
-            <NavLink to="/" className="font-bold text-sm tracking-tight flex items-center gap-1.5 no-underline shrink-0">
+        {/* Row 1: Brand + Right Utility Controls (Zero Overlap Guaranteed) */}
+        <div className="cosmos-container py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <NavLink to="/" className="font-bold text-sm tracking-tight flex items-center gap-1.5 no-underline">
               <span className="af-gt text-base">⬡ AgenticFoundry</span>
+              <span className="hidden sm:inline text-[11px] font-semibold opacity-70">Monitor</span>
             </NavLink>
-            <span className="hidden xl:inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[var(--bd)] shrink-0">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[var(--bd)]">
               <span className="af-live" style={{ backgroundColor: n8nOnline ? 'var(--ok)' : 'var(--warn)' }} />
-              <span>PP-OCRv4</span>
+              <span>{n8nOnline ? 'LIVE · PP-OCRv4' : 'CONNECTING…'}</span>
             </span>
-
-            <nav className="hidden lg:flex items-center gap-0.5">
-              {primaryLinks.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.end}
-                    className={({ isActive }) =>
-                      `px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-                        isActive
-                          ? 'bg-[var(--brand)]/15 text-[var(--brand)]'
-                          : 'text-[var(--mut)] hover:text-[var(--tx)]'
-                      }`
-                    }
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    <span>{item.label}</span>
-                    {item.badge !== undefined && item.badge > 0 && (
-                      <span className="bg-[var(--warn)]/20 text-[var(--warn)] text-[10px] font-bold px-1.5 rounded-full">
-                        {item.badge}
-                      </span>
-                    )}
-                  </NavLink>
-                );
-              })}
-
-              {isAdmin && (
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setAdminMenuOpen((v) => !v)}
-                    className="px-2 py-1.5 rounded-lg text-xs font-semibold text-[var(--mut)] hover:text-[var(--tx)] flex items-center gap-1 cursor-pointer"
-                  >
-                    <Settings className="w-3.5 h-3.5" />
-                    <span>Admin</span>
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  </button>
-                  {adminMenuOpen && (
-                    <div
-                      className="absolute left-0 top-full mt-1.5 w-52 af-card p-1.5 shadow-xl z-50"
-                      onMouseLeave={() => setAdminMenuOpen(false)}
-                    >
-                      {adminLinks.map((a) => {
-                        const AIcon = a.icon;
-                        return (
-                          <button
-                            key={a.to}
-                            onClick={() => {
-                              setAdminMenuOpen(false);
-                              navigate(a.to);
-                            }}
-                            className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold hover:bg-[var(--brand)]/15 hover:text-[var(--brand)] flex items-center gap-2 cursor-pointer"
-                          >
-                            <AIcon className="w-3.5 h-3.5" />
-                            <span>{a.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-            </nav>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -208,12 +145,12 @@ export function Layout() {
               <option value="Anita">View: Anita</option>
             </select>
 
-            <div className="flex items-center cosmos-input py-0 px-1.5 gap-1">
+            <div className="hidden sm:flex items-center cosmos-input py-0 px-1.5 gap-1">
               <Palette className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
               <select
                 value={theme}
                 onChange={(e) => setTheme(e.target.value as ThemeId)}
-                className="bg-transparent text-[11px] font-semibold outline-none py-1 cursor-pointer max-w-[125px]"
+                className="bg-transparent text-[11px] font-semibold outline-none py-1 cursor-pointer max-w-[140px]"
                 aria-label="Color theme"
               >
                 {THEMES.map((t) => (
@@ -228,6 +165,7 @@ export function Layout() {
               title="Quick-Start Guide"
             >
               <HelpCircle className="w-3.5 h-3.5 text-[var(--brand)]" />
+              <span className="hidden md:inline">Guide</span>
             </button>
 
             <button
@@ -262,7 +200,7 @@ export function Layout() {
             </button>
 
             <button
-              className="lg:hidden cosmos-input p-1.5 min-h-[40px]"
+              className="md:hidden cosmos-input p-1.5 min-h-[40px]"
               onClick={() => setMobileOpen((o) => !o)}
               aria-label="Toggle menu"
             >
@@ -271,8 +209,76 @@ export function Layout() {
           </div>
         </div>
 
+        {/* Row 2: Clean Desktop Navigation Tabs (Zero Overlap) */}
+        <div className="hidden md:block border-t border-[var(--bd)]/60">
+          <nav className="cosmos-container py-1.5 flex items-center gap-1 flex-wrap">
+            {primaryLinks.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={({ isActive }) =>
+                    `px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                      isActive
+                        ? 'bg-[var(--brand)]/15 text-[var(--brand)]'
+                        : 'text-[var(--mut)] hover:text-[var(--tx)]'
+                    }`
+                  }
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{item.label}</span>
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span className="bg-[var(--warn)]/20 text-[var(--warn)] text-[10px] font-bold px-1.5 rounded-full">
+                      {item.badge}
+                    </span>
+                  )}
+                </NavLink>
+              );
+            })}
+
+            {isAdmin && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setAdminMenuOpen((v) => !v)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-[var(--mut)] hover:text-[var(--tx)] flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  <span>Admin</span>
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+                {adminMenuOpen && (
+                  <div
+                    className="absolute left-0 top-full mt-1.5 w-52 af-card p-1.5 shadow-xl z-50"
+                    onMouseLeave={() => setAdminMenuOpen(false)}
+                  >
+                    {adminLinks.map((a) => {
+                      const AIcon = a.icon;
+                      return (
+                        <button
+                          key={a.to}
+                          onClick={() => {
+                            setAdminMenuOpen(false);
+                            navigate(a.to);
+                          }}
+                          className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold hover:bg-[var(--brand)]/15 hover:text-[var(--brand)] flex items-center gap-2 cursor-pointer"
+                        >
+                          <AIcon className="w-3.5 h-3.5" />
+                          <span>{a.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </nav>
+        </div>
+
         {mobileOpen && (
-          <nav className="lg:hidden cosmos-container pt-0 pb-3 flex flex-wrap gap-1.5 bg-[var(--card)] border-b border-[var(--bd)]">
+          <nav className="md:hidden cosmos-container pt-0 pb-3 flex flex-wrap gap-1.5 bg-[var(--card)] border-b border-[var(--bd)]">
             {[...primaryLinks, ...(isAdmin ? adminLinks : [])].map((item) => {
               const Icon = item.icon;
               return (

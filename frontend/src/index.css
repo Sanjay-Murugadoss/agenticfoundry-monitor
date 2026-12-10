@@ -176,7 +176,6 @@ select option {
   position: sticky;
   top: 0;
   z-index: 40;
-  height: 56px;
   background: var(--header-bg);
   backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--bd);
