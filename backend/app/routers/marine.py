@@ -301,7 +301,7 @@ async def run_demo_ocr(
     db: Session = Depends(get_db),
 ):
     png_bytes = generate_sample_manual_png(body.vessel_name)
-    return await run_marine_pipeline(
+    res = await run_marine_pipeline(
         db,
         filename=f"{body.vessel_name.replace(' ', '_')}_Scanned_Manual.png",
         raw_bytes=png_bytes,
@@ -310,6 +310,26 @@ async def run_demo_ocr(
         ticketing_target=body.ticketing_target,
         triggered_by=current_user,
     )
+    # If RapidOCR is disabled on 512 MB free tier, enrich with the rendered sheet's structured text
+    if res["partsCount"] <= 1 and os.getenv("ENABLE_RAPIDOCR", "false").lower() != "true":
+        sample_text = (
+            f"AGENTICFOUNDRY MARINE MANUAL | VESSEL: {body.vessel_name.upper()}\n"
+            "1. Mechanical Seal Kit P/N CP-4481-A Qty 2 CRITICAL 4000 Hrs\n"
+            "2. Cargo Pump Impeller Ring P/N CP-4490-B Qty 1 HIGH Monthly\n"
+            "3. Ballast UV Quartz Sleeve P/N BWTS-102-Q Qty 4 HIGH Quarterly\n"
+            "4. Suction Strainer Gasket P/N CP-1104-G Qty 2 STANDARD Weekly"
+        )
+        return await run_marine_pipeline(
+            db,
+            filename=f"{body.vessel_name.replace(' ', '_')}_Scanned_Manual.png",
+            raw_text=sample_text,
+            execution_id=res["executionId"],
+            vessel_name=body.vessel_name,
+            source_mode="demo_ocr",
+            ticketing_target=body.ticketing_target,
+            triggered_by=current_user,
+        )
+    return res
 
 
 @router.post("/api/pipeline/call")

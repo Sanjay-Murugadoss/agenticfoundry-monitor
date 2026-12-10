@@ -49,6 +49,11 @@ class PPOCREngine:
     def _get_rapid_ocr(self):
         if not self._ocr_attempted:
             self._ocr_attempted = True
+            # On 512 MB Render Free Tier, RapidOCR ONNX models can exceed 512 MB RSS and cause OOM 502.
+            # Enable full ONNX inference when ENABLE_RAPIDOCR=true (e.g. Docker / 2GB+ instances).
+            if os.getenv("ENABLE_RAPIDOCR", "false").lower() != "true":
+                self._ocr_engine = None
+                return None
             try:
                 from rapidocr_onnxruntime import RapidOCR  # type: ignore
 
