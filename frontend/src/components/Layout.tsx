@@ -2,9 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   Activity,
+  Anchor,
+  BarChart3,
   Bell,
   ChevronDown,
   Command,
+  FileText,
   HelpCircle,
   History,
   KeyRound,
@@ -17,6 +20,7 @@ import {
   ShieldAlert,
   UploadCloud,
   Users,
+  WifiOff,
   Wrench,
   X,
 } from 'lucide-react';
@@ -39,6 +43,7 @@ export function Layout() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
 
   const [theme, setTheme] = useState<ThemeId>(() => {
     const saved = localStorage.getItem('af_theme');
@@ -77,6 +82,17 @@ export function Layout() {
   }, [theme]);
 
   useEffect(() => {
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -101,15 +117,26 @@ export function Layout() {
   };
 
   const primaryLinks = [
-    { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-    { to: '/run', label: 'Run & OCR', icon: UploadCloud },
-    { to: '/executions', label: 'Executions', icon: History },
-    { to: '/marine', label: 'Marine Ops', icon: Wrench },
+    { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
+    { to: '/fleet', label: 'Fleet', icon: Anchor },
+    { to: '/maintenance', label: 'Maintenance', icon: Wrench },
+    { to: '/documents', label: 'Documents', icon: FileText },
+    { to: '/run', label: 'Upload & OCR', icon: UploadCloud },
+    { to: '/executions', label: 'Workflows', icon: History },
     { to: '/review', label: 'Fallout', icon: ShieldAlert, badge: reviewCount },
     { to: '/knowledge', label: 'Knowledge', icon: MessageSquare },
+    { to: '/reports', label: 'Reports', icon: BarChart3 },
+  ];
+
+  const mobileBottomLinks = [
+    { to: '/', label: 'Home', icon: LayoutDashboard, end: true },
+    { to: '/fleet', label: 'Fleet', icon: Anchor },
+    { to: '/maintenance', label: 'Tasks', icon: Wrench },
+    { to: '/documents', label: 'Docs', icon: FileText },
   ];
 
   const adminLinks = [
+    { to: '/admin', label: 'Admin Hub', icon: Settings },
     { to: '/users', label: 'Users', icon: Users },
     { to: '/access', label: 'Workflow Access', icon: KeyRound },
     { to: '/activity', label: 'Activity Log', icon: Activity },
@@ -301,13 +328,24 @@ export function Layout() {
         )}
       </header>
 
-      <main className="cosmos-container flex-1 w-full pb-20 md:pb-6">
+      <main className="cosmos-container flex-1 w-full pb-24 md:pb-6">
+        {!isOnline && (
+          <div className="mb-3 af-card border-[var(--warn)]/50 bg-[var(--warn)]/10 p-3 flex items-center justify-between text-xs">
+            <span className="flex items-center gap-2 font-semibold text-[var(--warn)]">
+              <WifiOff className="w-4 h-4" />
+              <span>You are offline. Showing cached assets — live actions will resume when reconnected.</span>
+            </span>
+            <button onClick={() => window.location.reload()} className="cosmos-input text-xs px-2.5 py-1">
+              Retry
+            </button>
+          </div>
+        )}
         <Outlet />
       </main>
 
       {/* Mobile Bottom Quick-Nav Bar (One-Thumb Easy Navigation) */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--card)] border-t border-[var(--bd)] flex items-center justify-around py-1.5 px-1 backdrop-blur-md">
-        {primaryLinks.slice(0, 5).map((item) => {
+      <nav aria-label="Mobile navigation" className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--card)] border-t border-[var(--bd)] flex items-center justify-around py-1 px-1 backdrop-blur-md">
+        {mobileBottomLinks.map((item) => {
           const Icon = item.icon;
           return (
             <NavLink
@@ -315,7 +353,7 @@ export function Layout() {
               to={item.to}
               end={item.end}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center min-h-[44px] px-2 rounded-lg text-[10px] font-semibold ${
+                `flex flex-col items-center justify-center min-h-[46px] min-w-[56px] px-2 rounded-lg text-[11px] font-semibold ${
                   isActive ? 'text-[var(--brand)]' : 'text-[var(--mut)]'
                 }`
               }
@@ -325,6 +363,17 @@ export function Layout() {
             </NavLink>
           );
         })}
+        <button
+          type="button"
+          onClick={() => setMobileOpen((o) => !o)}
+          className={`flex flex-col items-center justify-center min-h-[46px] min-w-[56px] px-2 rounded-lg text-[11px] font-semibold cursor-pointer ${
+            mobileOpen ? 'text-[var(--brand)]' : 'text-[var(--mut)]'
+          }`}
+          aria-label="More destinations"
+        >
+          <Menu className="w-4 h-4 mb-0.5" />
+          <span>More</span>
+        </button>
       </nav>
 
       <CommandPalette

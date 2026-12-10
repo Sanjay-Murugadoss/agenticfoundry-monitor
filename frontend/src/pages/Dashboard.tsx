@@ -16,6 +16,7 @@ import { useAuth } from '../lib/auth';
 import { formatCurrency } from '../lib/format';
 import { MetricCard } from '../components/MetricCard';
 import { MetricTooltip } from '../components/MetricTooltip';
+import { OnboardingChecklist } from '../components/OnboardingChecklist';
 
 function useCountUp(target: number, duration = 700) {
   const [val, setVal] = useState(0);
@@ -174,6 +175,11 @@ export function Dashboard() {
           </Link>
         </div>
       )}
+
+      <OnboardingChecklist
+        hasExecutions={(kpis.executions.value || 0) > 0}
+        hasParts={(metrics?.partsCount || 0) > 0}
+      />
 
       {/* 4 Big Friendly KPI Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">

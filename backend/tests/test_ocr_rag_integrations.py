@@ -140,3 +140,25 @@ def test_integrations_vessels_jobs_and_bm25_rag():
         assert len(rag_data["citations"]) >= 1
         assert rag_data["citations"][0]["score"] > 0
         assert "BWTS-999-UV" in rag_data["citations"][0]["excerpt"] or "BM25_Test_Manual" in rag_data["citations"][0]["manual_name"]
+
+        # Global Search across vessels, documents, parts, jobs, executions
+        s_res = client.get("/api/search", params={"q": "BWTS-999-UV"})
+        assert s_res.status_code == 200
+        assert len(s_res.json()["parts"]) >= 1
+
+        # Documents library
+        d_res = client.get("/api/documents")
+        assert d_res.status_code == 200
+        assert any(d["filename"] == "BM25_Test_Manual.txt" for d in d_res.json()["items"])
+
+        # Operational Reports Summary + CSV Export
+        r_res = client.get("/api/reports/summary", params={"range": "30d"})
+        assert r_res.status_code == 200
+        rep = r_res.json()
+        assert rep["fleet"]["vesselCount"] >= 3
+        assert rep["ocrAndDocuments"]["documentsProcessed"] >= 1
+
+        csv_res = client.get("/api/reports/export.csv", params={"range": "30d"})
+        assert csv_res.status_code == 200
+        assert "text/csv" in csv_res.headers.get("content-type", "")
+        assert "AgenticFoundry" in csv_res.text or "Fleet" in csv_res.text
