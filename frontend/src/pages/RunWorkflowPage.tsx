@@ -291,16 +291,25 @@ export function RunWorkflowPage() {
             </div>
 
             {running && (
-              <div className="p-3 rounded-xl bg-[var(--card2)] border border-[var(--bd)] space-y-2">
+              <div className="p-3.5 rounded-xl bg-[var(--card2)] border border-[var(--bd)] space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-[var(--brand)]">{statusLabel || 'Processing…'}</span>
                   {progressPct !== null && <span className="font-mono">{progressPct}%</span>}
                 </div>
                 {progressPct !== null && (
                   <div className="w-full h-2 rounded-full bg-[var(--bd)] overflow-hidden">
-                    <div className="h-full bg-[var(--brand)] transition-all" style={{ width: `${progressPct}%` }} />
+                    <div className="h-full bg-[var(--teal)] transition-all" style={{ width: `${progressPct}%` }} />
                   </div>
                 )}
+                <div className="flex items-center justify-between text-[11px] font-mono text-[var(--mut)] pt-1">
+                  <span className="text-[var(--ok)]">Ingesting</span>
+                  <span>→</span>
+                  <span className="text-[var(--brand)]">Running PP-OCRv4</span>
+                  <span>→</span>
+                  <span>Extracting Parts</span>
+                  <span>→</span>
+                  <span>Complete</span>
+                </div>
               </div>
             )}
 
