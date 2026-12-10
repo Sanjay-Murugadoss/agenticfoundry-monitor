@@ -52,7 +52,15 @@ export function SettingsPage() {
   const handleTest = async () => {
     setStatusMsg('Testing n8n connection…');
     const res = (await api.post('/settings/test-connection')).data;
-    setStatusMsg(res.connected ? '✔ n8n connected!' : `✖ Failed: ${res.message}`);
+    if (res.connected || res.reachable) {
+      setStatusMsg(
+        res.mode === 'webhook_only'
+          ? `✔ Webhook reachable (HTTP ${res.webhookStatus ?? 200}) — Webhook Mode active!`
+          : '✔ n8n REST API connected!'
+      );
+    } else {
+      setStatusMsg(`✖ Failed: ${res.message}`);
+    }
   };
 
   const downloadBundle = () => {
@@ -87,8 +95,11 @@ export function SettingsPage() {
               <input value={form.n8n_base_url || ''} onChange={(e) => setForm({ ...form, n8n_base_url: e.target.value })} className="cosmos-input w-full text-xs mt-1" />
             </div>
             <div>
-              <label className="text-xs text-[var(--mut)]">n8n API Key</label>
-              <input type="password" value={form.n8n_api_key || ''} onChange={(e) => setForm({ ...form, n8n_api_key: e.target.value })} className="cosmos-input w-full text-xs mt-1" />
+              <label className="text-xs text-[var(--mut)]">n8n API Key (Optional)</label>
+              <input type="password" value={form.n8n_api_key || ''} onChange={(e) => setForm({ ...form, n8n_api_key: e.target.value })} placeholder="Leave blank on n8n Cloud Free Trial" className="cosmos-input w-full text-xs mt-1" />
+              <p className="text-[11px] text-[var(--mut)] mt-1">
+                Only needed on paid n8n Cloud or self-hosted n8n. Free trial runs in Webhook Telemetry Mode.
+              </p>
             </div>
             <div>
               <label className="text-xs text-[var(--mut)]">Webhook URL</label>

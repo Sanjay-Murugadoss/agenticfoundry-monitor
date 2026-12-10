@@ -100,10 +100,11 @@ export function Dashboard() {
   const cTok = useCountUp(kpis.tokensUsed.value);
   const cCost = useCountUp(kpis.estCostUsd.value);
 
-  const n8nOnline = Boolean(health?.n8n?.connected);
+  const n8nOnline = Boolean(health?.n8n?.connected || health?.n8n?.reachable);
+  const isWebhookMode = (health?.mode || health?.n8n?.mode) === 'webhook_only';
   const syncedAgo = health?.lastSyncAt
     ? `${Math.max(0, Math.round((Date.now() - new Date(health.lastSyncAt).getTime()) / 1000))}s AGO`
-    : 'NEVER';
+    : 'READY';
 
   const execSpark = (metrics?.executionsPerDay || []).map((d: any) => d.ok + d.failed);
   const tokSpark = (metrics?.tokensPerDay || []).map((d: any) => d.tokens);
@@ -128,7 +129,13 @@ export function Dashboard() {
               className="live-dot"
               style={{ backgroundColor: n8nOnline ? 'var(--ok)' : 'var(--bad)' }}
             />
-            <span>{n8nOnline ? `LIVE · SYNCED ${syncedAgo}` : 'N8N OFFLINE'}</span>
+            <span>
+              {n8nOnline
+                ? isWebhookMode
+                  ? 'LIVE · WEBHOOK MODE'
+                  : `LIVE · SYNCED ${syncedAgo}`
+                : 'N8N OFFLINE'}
+            </span>
           </div>
           <p className="text-xs text-[var(--mut)]">Welcome back, {user?.name}.</p>
           <h1 className="text-2xl font-bold mt-0.5">

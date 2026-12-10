@@ -41,7 +41,9 @@ def _append_sync_history(setting: AppSetting, entry: dict) -> None:
 async def sync_from_n8n(db: Session) -> dict:
     setting = get_app_setting(db)
     if not setting.n8n_base_url or not setting.n8n_api_key:
-        return {"synced": False, "reason": "n8n API key not configured", "workflows": 0, "executions": 0}
+        setting.last_sync_error = None
+        db.commit()
+        return {"synced": True, "mode": "webhook_only", "workflows": 0, "executions": 0}
 
     client = N8NClient(
         base_url=setting.n8n_base_url,

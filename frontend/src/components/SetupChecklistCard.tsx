@@ -4,13 +4,16 @@ import { CheckCircle2, Circle } from 'lucide-react';
 
 interface Props {
   hasApiKey: boolean;
+  isWebhookMode?: boolean;
+  n8nOnline?: boolean;
   hasExecutions: boolean;
   onSyncNow: () => void;
   onDismiss: () => void;
 }
 
-export function SetupChecklistCard({ hasApiKey, hasExecutions, onSyncNow, onDismiss }: Props) {
-  if (hasApiKey && hasExecutions) return null;
+export function SetupChecklistCard({ hasApiKey, isWebhookMode, n8nOnline, hasExecutions, onSyncNow, onDismiss }: Props) {
+  const connected = hasApiKey || (isWebhookMode && n8nOnline);
+  if (connected && hasExecutions) return null;
 
   return (
     <section className="af-card p-5 space-y-3">
@@ -26,11 +29,11 @@ export function SetupChecklistCard({ hasApiKey, hasExecutions, onSyncNow, onDism
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div className="p-3 rounded-lg bg-[var(--bg)] border border-[var(--bd)] flex items-start gap-2.5">
-          {hasApiKey ? <CheckCircle2 className="w-4 h-4 text-[var(--ok)] shrink-0 mt-0.5" /> : <Circle className="w-4 h-4 text-[var(--mut)] shrink-0 mt-0.5" />}
+          {connected ? <CheckCircle2 className="w-4 h-4 text-[var(--ok)] shrink-0 mt-0.5" /> : <Circle className="w-4 h-4 text-[var(--mut)] shrink-0 mt-0.5" />}
           <div className="text-xs">
-            <div className="font-semibold">1. Connect n8n Cloud API Key</div>
+            <div className="font-semibold">1. Connect n8n Cloud</div>
             <Link to="/settings" className="text-[var(--brand)] font-semibold no-underline">
-              {hasApiKey ? 'Configured ✔' : 'Configure in Settings →'}
+              {connected ? (isWebhookMode ? 'Webhook Mode Active ✔' : 'Configured ✔') : 'Configure in Settings →'}
             </Link>
           </div>
         </div>

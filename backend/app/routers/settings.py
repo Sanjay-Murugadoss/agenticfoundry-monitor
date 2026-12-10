@@ -85,9 +85,15 @@ def update_settings_endpoint(
 @router.post("/test-connection")
 async def test_n8n_connection(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     s = get_app_setting(db)
-    client = N8NClient(s.n8n_base_url, s.n8n_api_key)
-    ok, msg = await client.check_health()
-    return {"connected": ok, "message": msg}
+    client = N8NClient(s.n8n_base_url, s.n8n_api_key, s.n8n_webhook_url, s.n8n_webhook_secret)
+    h = await client.check_health()
+    return {
+        "connected": h["reachable"],
+        "reachable": h["reachable"],
+        "mode": h["mode"],
+        "webhookStatus": h["webhookStatus"],
+        "message": h["message"],
+    }
 
 
 @router.post("/test-alert-webhook")

@@ -15,29 +15,53 @@ class N8NClient:
             headers["X-N8N-API-KEY"] = self.api_key
         return headers
 
-    async def check_health(self) -> tuple[bool, str]:
+    async def check_webhook_health(self) -> tuple[bool, Optional[int], str]:
+        if not self.webhook_url:
+            return False, None, "Webhook URL not configured"
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if self.webhook_secret:
+            headers["X-Webhook-Secret"] = self.webhook_secret
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    self.webhook_url,
+                    json={"test": True, "requestId": "health-check"},
+                    headers=headers,
+                )
+                ok = 200 <= resp.status_code < 300
+                return ok, resp.status_code, "ok" if ok else f"HTTP {resp.status_code}"
+        except Exception as exc:
+            return False, None, str(exc)
+
+    async def check_health(self) -> dict[str, Any]:
+        if not self.api_key:
+            ok, status_code, msg = await self.check_webhook_health()
+            return {
+                "reachable": ok,
+                "mode": "webhook_only",
+                "webhookStatus": status_code,
+                "message": msg,
+            }
+
         if not self.base_url:
-            return False, "n8n base URL not configured"
+            return {
+                "reachable": False,
+                "mode": "rest_api",
+                "webhookStatus": None,
+                "message": "n8n base URL not configured",
+            }
         async with httpx.AsyncClient(timeout=10.0) as client:
             try:
-                resp = await client.get(f"{self.base_url}/healthz")
+                resp = await client.get(
+                    f"{self.base_url}/api/v1/workflows",
+                    params={"limit": 1},
+                    headers=self._headers(),
+                )
                 if resp.status_code == 200:
-                    return True, "ok"
-            except Exception:
-                pass
-            if self.api_key:
-                try:
-                    resp = await client.get(
-                        f"{self.base_url}/api/v1/workflows",
-                        params={"limit": 1},
-                        headers=self._headers(),
-                    )
-                    if resp.status_code == 200:
-                        return True, "ok"
-                    return False, f"HTTP {resp.status_code}"
-                except Exception as exc:
-                    return False, str(exc)
-        return False, "n8n unreachable or API key missing"
+                    return {"reachable": True, "mode": "rest_api", "webhookStatus": None, "message": "ok"}
+                return {"reachable": False, "mode": "rest_api", "webhookStatus": None, "message": f"HTTP {resp.status_code}"}
+            except Exception as exc:
+                return {"reachable": False, "mode": "rest_api", "webhookStatus": None, "message": str(exc)}
 
     async def list_workflows(self) -> list[dict[str, Any]]:
         if not self.base_url or not self.api_key:

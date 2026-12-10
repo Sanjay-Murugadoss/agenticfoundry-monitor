@@ -23,13 +23,25 @@ async def health_check(db: Session = Depends(get_db)):
         db_ok = False
 
     setting = get_app_setting(db)
-    client = N8NClient(setting.n8n_base_url, setting.n8n_api_key)
-    n8n_ok, n8n_msg = await client.check_health()
+    client = N8NClient(
+        setting.n8n_base_url,
+        setting.n8n_api_key,
+        setting.n8n_webhook_url,
+        setting.n8n_webhook_secret,
+    )
+    h = await client.check_health()
 
     return {
         "status": "ok" if db_ok else "degraded",
         "database": "connected" if db_ok else "error",
-        "n8n": {"connected": n8n_ok, "message": n8n_msg},
+        "mode": h["mode"],
+        "n8n": {
+            "connected": h["reachable"],
+            "reachable": h["reachable"],
+            "mode": h["mode"],
+            "webhookStatus": h["webhookStatus"],
+            "message": h["message"],
+        },
         "hasApiKey": bool(setting.n8n_api_key),
         "lastSyncAt": setting.last_sync_at.isoformat() if setting.last_sync_at else None,
         "lastSyncStatus": setting.last_sync_status,
@@ -44,9 +56,14 @@ async def get_diagnostics(_admin: User = Depends(require_admin), db: Session = D
     db_ms = round((time.perf_counter() - t0) * 1000, 2)
 
     setting = get_app_setting(db)
-    client = N8NClient(setting.n8n_base_url, setting.n8n_api_key)
+    client = N8NClient(
+        setting.n8n_base_url,
+        setting.n8n_api_key,
+        setting.n8n_webhook_url,
+        setting.n8n_webhook_secret,
+    )
     t1 = time.perf_counter()
-    n8n_ok, n8n_msg = await client.check_health()
+    h = await client.check_health()
     n8n_ms = round((time.perf_counter() - t1) * 1000, 2)
 
     try:
@@ -56,7 +73,15 @@ async def get_diagnostics(_admin: User = Depends(require_admin), db: Session = D
 
     return {
         "database": {"status": "connected", "latencyMs": db_ms},
-        "n8n": {"connected": n8n_ok, "message": n8n_msg, "latencyMs": n8n_ms, "baseUrl": setting.n8n_base_url},
+        "n8n": {
+            "connected": h["reachable"],
+            "reachable": h["reachable"],
+            "mode": h["mode"],
+            "webhookStatus": h["webhookStatus"],
+            "message": h["message"],
+            "latencyMs": n8n_ms,
+            "baseUrl": setting.n8n_base_url,
+        },
         "counts": {
             "workflows": db.query(Workflow).count(),
             "executions": db.query(Execution).count(),

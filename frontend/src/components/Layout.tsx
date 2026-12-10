@@ -24,6 +24,14 @@ export function Layout() {
 
   useSseTelemetry(Boolean(user));
 
+  const { data: health } = useQuery({
+    queryKey: ['health'],
+    queryFn: async () => (await api.get('/health')).data,
+    refetchInterval: 60000,
+  });
+  const n8nOnline = Boolean(health?.n8n?.connected || health?.n8n?.reachable);
+  const isWebhookMode = (health?.mode || health?.n8n?.mode) === 'webhook_only';
+
   const { data: alerts = [] } = useQuery({
     queryKey: ['alerts'],
     queryFn: async () => (await api.get('/alerts')).data,
@@ -84,6 +92,11 @@ export function Layout() {
             <NavLink to="/" className="font-bold text-base tracking-tight flex items-center gap-1.5 no-underline">
               <span className="af-gt text-base">⬡ AgenticFoundry</span>
               <span className="hidden lg:inline text-[11px] font-semibold opacity-70">Monitor</span>
+              <span
+                className="af-live ml-1"
+                style={{ backgroundColor: n8nOnline ? 'var(--ok)' : 'var(--bad)' }}
+                title={n8nOnline ? (isWebhookMode ? 'LIVE · WEBHOOK MODE' : 'Connected') : 'Offline'}
+              />
             </NavLink>
 
             <nav className="hidden md:flex items-center gap-0.5">

@@ -30,7 +30,7 @@ services:
       - key: N8N_TICKET_WEBHOOK_URL
         value: https://sanjayagenticfoundry.app.n8n.cloud/webhook/smart-support-ticket
       - key: N8N_API_KEY
-        sync: false
+        value: ""
       - key: N8N_WEBHOOK_SECRET
         sync: false
 
