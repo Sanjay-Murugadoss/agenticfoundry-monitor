@@ -1,5 +1,5 @@
 from typing import Any, Optional
-from pydantic import BaseModel, EmailStr
+from pydantic import AliasChoices, BaseModel, EmailStr, Field
 
 
 class LoginRequest(BaseModel):
@@ -30,7 +30,7 @@ class UpdateAccessRequest(BaseModel):
 
 
 class RunWorkflowRequest(BaseModel):
-    workflow_id: Optional[str] = None
+    workflow_id: Optional[str] = Field(default=None, validation_alias=AliasChoices("workflow_id", "workflowId"))
     mode: str = "direct"
     payload: dict[str, Any] = {}
 

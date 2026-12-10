@@ -45,7 +45,7 @@ def compute_dashboard_metrics(
             base_q = base_q.filter(Execution.id == "__none__")
         else:
             base_q = base_q.filter(Execution.workflow_id.in_(allowed_workflow_ids))
-    if workflow_id:
+    if workflow_id and workflow_id != "all":
         base_q = base_q.filter(Execution.workflow_id == workflow_id)
 
     all_execs = base_q.order_by(Execution.started_at.desc()).all()
