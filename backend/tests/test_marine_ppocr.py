@@ -91,3 +91,16 @@ def test_preset_run_parts_maintenance_knowledge_and_scheduler(client):
     assert client.put("/api/access/wf-cargo-pump", json={"user_ids": [2, 3]}).status_code == 200
     assert client.get("/api/activity").status_code == 200
     assert client.patch("/api/settings", json={"ticketing_target": "Jira SM"}).status_code == 200
+
+    # Chunked upload flow (init -> chunk -> complete)
+    init_r = client.post("/api/pipeline/upload/init", json={"filename": "large_manual.txt", "vessel_name": "MV Coral Star"})
+    assert init_r.status_code == 200
+    uid = init_r.json()["uploadId"]
+    c1 = client.post("/api/pipeline/upload/chunk", data={"upload_id": uid}, files={"chunk": ("c1", b"P/N CHUNK-101 CRITICAL Qty 2\n", "application/octet-stream")})
+    assert c1.status_code == 200
+    c2 = client.post("/api/pipeline/upload/chunk", data={"upload_id": uid}, files={"chunk": ("c2", b"Inspect Monthly\n", "application/octet-stream")})
+    assert c2.status_code == 200
+    comp = client.post("/api/pipeline/upload/complete", json={"upload_id": uid, "filename": "large_manual.txt", "vessel_name": "MV Coral Star"})
+    assert comp.status_code == 200
+    assert comp.json()["ok"] is True
+    assert comp.json()["partsCount"] >= 1

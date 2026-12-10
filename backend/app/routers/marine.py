@@ -1,6 +1,12 @@
+import asyncio
 import csv
 import io
+import json
+import os
 import re
+import tempfile
+import uuid
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
@@ -8,8 +14,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.db import get_db
-from app.models import ActivityLog, KnowledgeChunk, MaintenanceJob, SparePart, User
+from app.db import SessionLocal, get_db
+from app.models import ActivityLog, Execution, KnowledgeChunk, MaintenanceJob, SparePart, User, Workflow
 from app.security import get_current_user
 from app.services.pipeline_engine import MARINE_PRESETS, run_marine_pipeline
 from app.services.ppocr_service import generate_sample_manual_png
@@ -50,6 +56,154 @@ class SchedulerConfigBody(BaseModel):
     interval_min: Optional[int] = None
 
 
+UPLOAD_TMP_DIR = os.path.join(tempfile.gettempdir(), "af_uploads")
+os.makedirs(UPLOAD_TMP_DIR, exist_ok=True)
+
+
+class UploadInitBody(BaseModel):
+    filename: str
+    vessel_name: str = "MV Pacific Horizon"
+    workflow_id: str = "wf-cargo-pump"
+    ticketing_target: str = "Built-in Marine Desk"
+
+
+class UploadCompleteBody(BaseModel):
+    upload_id: str
+    filename: str
+    vessel_name: str = "MV Pacific Horizon"
+    workflow_id: str = "wf-cargo-pump"
+    ticketing_target: str = "Built-in Marine Desk"
+
+
+async def _run_file_in_background(
+    ex_id: str,
+    file_path: str,
+    filename: str,
+    vessel_name: str,
+    workflow_id: str,
+    ticketing_target: str,
+) -> None:
+    db = SessionLocal()
+    try:
+        await run_marine_pipeline(
+            db,
+            filename=filename,
+            file_path=file_path,
+            execution_id=ex_id,
+            vessel_name=vessel_name,
+            workflow_id=workflow_id or None,
+            source_mode="upload",
+            ticketing_target=ticketing_target,
+        )
+    except Exception as exc:
+        ex = db.query(Execution).filter(Execution.id == ex_id).first()
+        if ex:
+            ex.status = "error"
+            ex.error_message = str(exc)
+            db.commit()
+    finally:
+        db.close()
+        try:
+            if os.path.exists(file_path):
+                os.remove(file_path)
+        except Exception:
+            pass
+
+
+def _create_running_execution(db: Session, filename: str, vessel_name: str, workflow_id: str, user: User) -> str:
+    ex_id = f"mar-{uuid.uuid4().hex[:8]}"
+    wf = db.query(Workflow).filter(Workflow.id == workflow_id).first() or db.query(Workflow).first()
+    now = datetime.now(timezone.utc)
+    db.add(
+        Execution(
+            id=ex_id,
+            workflow_id=wf.id if wf else "wf-cargo-pump",
+            workflow_name=wf.name if wf else "MV Pacific Horizon - Cargo Pumping & Ballast",
+            status="running",
+            mode="upload",
+            started_at=now,
+            triggered_by_user_id=user.id,
+            triggered_by_name=user.name,
+            input_payload_json=json.dumps({"filename": filename, "vesselName": vessel_name, "source": "upload"}),
+            synced_at=now,
+        )
+    )
+    db.commit()
+    return ex_id
+
+
+@router.post("/api/pipeline/upload/init")
+def init_chunked_upload(body: UploadInitBody):
+    upload_id = uuid.uuid4().hex
+    path = os.path.join(UPLOAD_TMP_DIR, f"{upload_id}.bin")
+    with open(path, "wb"):
+        pass
+    return {"uploadId": upload_id}
+
+
+@router.post("/api/pipeline/upload/chunk")
+async def upload_chunk(
+    upload_id: str = Form(...),
+    chunk: UploadFile = File(...),
+):
+    safe_id = re.sub(r"[^a-f0-9]", "", upload_id)
+    path = os.path.join(UPLOAD_TMP_DIR, f"{safe_id}.bin")
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="Upload session not found")
+    with open(path, "ab") as f:
+        while True:
+            buf = await chunk.read(1024 * 1024)
+            if not buf:
+                break
+            f.write(buf)
+    return {"ok": True, "size": os.path.getsize(path)}
+
+
+@router.post("/api/pipeline/upload/complete")
+async def complete_chunked_upload(
+    body: UploadCompleteBody,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    safe_id = re.sub(r"[^a-f0-9]", "", body.upload_id)
+    path = os.path.join(UPLOAD_TMP_DIR, f"{safe_id}.bin")
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="Upload file not found")
+    size = os.path.getsize(path)
+    if size == 0:
+        os.remove(path)
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+
+    if size <= 5 * 1024 * 1024:
+        try:
+            return await run_marine_pipeline(
+                db,
+                filename=body.filename or "uploaded_manual.pdf",
+                file_path=path,
+                vessel_name=body.vessel_name,
+                workflow_id=body.workflow_id or None,
+                source_mode="upload",
+                ticketing_target=body.ticketing_target,
+                triggered_by=current_user,
+            )
+        finally:
+            if os.path.exists(path):
+                os.remove(path)
+
+    ex_id = _create_running_execution(db, body.filename, body.vessel_name, body.workflow_id, current_user)
+    asyncio.create_task(
+        _run_file_in_background(
+            ex_id,
+            path,
+            body.filename,
+            body.vessel_name,
+            body.workflow_id,
+            body.ticketing_target,
+        )
+    )
+    return {"ok": True, "executionId": ex_id, "status": "running", "fileSizeBytes": size}
+
+
 @router.post("/api/pipeline/upload")
 async def upload_manual(
     file: UploadFile = File(...),
@@ -59,19 +213,48 @@ async def upload_manual(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    raw = await file.read()
-    if not raw:
+    tmp_path = os.path.join(UPLOAD_TMP_DIR, f"{uuid.uuid4().hex}.bin")
+    total_size = 0
+    with open(tmp_path, "wb") as f:
+        while True:
+            buf = await file.read(1024 * 1024)
+            if not buf:
+                break
+            f.write(buf)
+            total_size += len(buf)
+
+    if total_size == 0:
+        os.remove(tmp_path)
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
-    return await run_marine_pipeline(
-        db,
-        filename=file.filename or "uploaded_manual.pdf",
-        raw_bytes=raw,
-        vessel_name=vessel_name,
-        workflow_id=workflow_id or None,
-        source_mode="upload",
-        ticketing_target=ticketing_target,
-        triggered_by=current_user,
+
+    if total_size <= 5 * 1024 * 1024:
+        try:
+            return await run_marine_pipeline(
+                db,
+                filename=file.filename or "uploaded_manual.pdf",
+                file_path=tmp_path,
+                vessel_name=vessel_name,
+                workflow_id=workflow_id or None,
+                source_mode="upload",
+                ticketing_target=ticketing_target,
+                triggered_by=current_user,
+            )
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    ex_id = _create_running_execution(db, file.filename or "uploaded_manual.pdf", vessel_name, workflow_id, current_user)
+    asyncio.create_task(
+        _run_file_in_background(
+            ex_id,
+            tmp_path,
+            file.filename or "uploaded_manual.pdf",
+            vessel_name,
+            workflow_id,
+            ticketing_target,
+        )
     )
+    return {"ok": True, "executionId": ex_id, "status": "running", "fileSizeBytes": total_size}
 
 
 @router.post("/api/pipeline/run")

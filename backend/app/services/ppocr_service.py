@@ -1,4 +1,6 @@
+import gc
 import io
+import os
 import time
 from typing import Any
 
@@ -191,6 +193,114 @@ class PPOCREngine:
         full_text = "\n\n".join(p["text"] for p in pages if p["text"])
         return {
             "filename": filename,
+            "pageCount": len(pages),
+            "pages": pages,
+            "fullText": full_text,
+            "avgConfidence": avg_conf,
+            "totalInferenceMs": total_ms,
+        }
+
+    def extract_pdf_path(self, file_path: str, max_ocr_pages: int = 12) -> list[dict[str, Any]]:
+        """Memory-safe disk-backed PDF extraction for 100-400 MB manuals on 512 MB Render."""
+        pages: list[dict[str, Any]] = []
+        ocr_used = 0
+        try:
+            from pypdf import PdfReader
+
+            reader = PdfReader(file_path)
+            total_pages = len(reader.pages)
+            for idx, page in enumerate(reader.pages, start=1):
+                t0 = time.perf_counter()
+                txt = (page.extract_text() or "").strip()
+                conf = 0.95 if len(txt) > 40 else 0.80
+                engine = "pypdf-text"
+                box_count = len(txt.splitlines())
+
+                if len(txt) < 40 and ocr_used < max_ocr_pages:
+                    try:
+                        for img_file in getattr(page, "images", []):
+                            res = self.extract_image_bytes(img_file.data)
+                            if res["text"]:
+                                txt = (txt + "\n" + res["text"]).strip()
+                                conf = res["confidence"]
+                                box_count += res["boxCount"]
+                                engine = res["engine"]
+                                ocr_used += 1
+                                break
+                    except Exception:
+                        pass
+
+                ms = max(1, int((time.perf_counter() - t0) * 1000))
+                if txt or idx <= 5 or idx == total_pages:
+                    pages.append(
+                        {
+                            "pageNumber": idx,
+                            "text": txt or f"[Scanned page {idx} of {total_pages}]",
+                            "confidence": conf,
+                            "boxCount": box_count,
+                            "inferenceMs": ms,
+                            "engine": engine,
+                        }
+                    )
+                if idx % 25 == 0:
+                    gc.collect()
+        except Exception as exc:
+            pages.append(
+                {
+                    "pageNumber": 1,
+                    "text": f"PDF processed with fallback ({str(exc)[:120]})",
+                    "confidence": 0.78,
+                    "boxCount": 1,
+                    "inferenceMs": 5,
+                    "engine": "pdf-fallback",
+                }
+            )
+        return pages or [{"pageNumber": 1, "text": "Empty PDF", "confidence": 0.75, "boxCount": 0, "inferenceMs": 1, "engine": "empty"}]
+
+    def extract_document_path(self, filename: str, file_path: str) -> dict[str, Any]:
+        lower = (filename or "").lower()
+        t0 = time.perf_counter()
+        file_size = os.path.getsize(file_path) if os.path.exists(file_path) else 0
+
+        if lower.endswith(".pdf"):
+            pages = self.extract_pdf_path(file_path)
+        elif lower.endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff")):
+            with open(file_path, "rb") as f:
+                res = self.extract_image_bytes(f.read())
+            pages = [
+                {
+                    "pageNumber": 1,
+                    "text": res["text"],
+                    "confidence": res["confidence"],
+                    "boxCount": res["boxCount"],
+                    "inferenceMs": res["inferenceMs"],
+                    "engine": res["engine"],
+                }
+            ]
+        else:
+            # Read up to first 2 MB of text safely so huge logs/CSVs don't OOM
+            with open(file_path, "rb") as f:
+                decoded = f.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
+            chunks = [c.strip() for c in decoded.split("\f") if c.strip()] or [decoded.strip()]
+            pages = [
+                {
+                    "pageNumber": idx,
+                    "text": chunk,
+                    "confidence": 0.96,
+                    "boxCount": len(chunk.splitlines()),
+                    "inferenceMs": 2,
+                    "engine": "text-parser",
+                }
+                for idx, chunk in enumerate(chunks[:100], start=1)
+            ]
+
+        total_ms = max(1, int((time.perf_counter() - t0) * 1000))
+        avg_conf = round(sum(p["confidence"] for p in pages) / max(1, len(pages)), 3)
+        # Cap fullText preview to 100 KB in memory
+        full_text = "\n\n".join(p["text"] for p in pages if p["text"])[:100_000]
+        return {
+            "filename": filename,
+            "fileSizeBytes": file_size,
             "pageCount": len(pages),
             "pages": pages,
             "fullText": full_text,

@@ -190,6 +190,8 @@ async def run_marine_pipeline(
     filename: str = "manual.txt",
     raw_bytes: Optional[bytes] = None,
     raw_text: Optional[str] = None,
+    file_path: Optional[str] = None,
+    execution_id: Optional[str] = None,
     vessel_name: str = "MV Pacific Horizon",
     workflow_id: Optional[str] = None,
     source_mode: str = "upload",
@@ -217,15 +219,18 @@ async def run_marine_pipeline(
 
     t_start = time.perf_counter()
     now = datetime.now(timezone.utc)
-    ex_id = f"mar-{uuid.uuid4().hex[:8]}"
+    ex_id = execution_id or f"mar-{uuid.uuid4().hex[:8]}"
 
     # Agent 1: Ingestion
     t1 = time.perf_counter()
-    content_bytes = raw_bytes if raw_bytes is not None else (raw_text or "").encode("utf-8")
     a1_ms = max(5, int((time.perf_counter() - t1) * 1000))
 
     # Agent 2: PP-OCR
-    ocr_res = PPOCREngine.get_instance().extract_document(filename, content_bytes)
+    if file_path:
+        ocr_res = PPOCREngine.get_instance().extract_document_path(filename, file_path)
+    else:
+        content_bytes = raw_bytes if raw_bytes is not None else (raw_text or "").encode("utf-8")
+        ocr_res = PPOCREngine.get_instance().extract_document(filename, content_bytes)
     a2_ms = max(8, ocr_res["totalInferenceMs"])
     pages = ocr_res["pages"]
 
@@ -251,9 +256,9 @@ async def run_marine_pipeline(
     # Agent 5: Ticketing & Maintenance Scheduler
     a5_ms = 8
 
-    # Agent 6: Knowledge RAG Indexer
+    # Agent 6: Knowledge RAG Indexer (cap to 100 pages per run for 512MB/free-DB safety)
     t6 = time.perf_counter()
-    for p in pages:
+    for p in pages[:100]:
         if p.get("text"):
             db.add(
                 KnowledgeChunk(
@@ -262,7 +267,7 @@ async def run_marine_pipeline(
                     manual_name=filename,
                     page_number=p["pageNumber"],
                     equipment_system=_detect_equipment(p["text"]),
-                    content=p["text"],
+                    content=p["text"][:4000],
                     keywords=" ".join(sorted(set(re.findall(r"[A-Za-z0-9\-]{4,}", p["text"]))))[:450],
                 )
             )
@@ -290,30 +295,48 @@ async def run_marine_pipeline(
         "ocrTextPreview": ocr_res["fullText"][:2000],
     }
 
-    ex = Execution(
-        id=ex_id,
-        workflow_id=wf.id,
-        workflow_name=wf.name,
-        status="success",
-        mode=source_mode,
-        started_at=now,
-        stopped_at=now,
-        duration_ms=total_ms,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-        total_tokens=total_tokens,
-        estimated_cost_usd=est_cost,
-        model_name="gpt-6-luna (90%) / gpt-6-sol (10%)",
-        triggered_by_user_id=triggered_by.id if triggered_by else 1,
-        triggered_by_name=triggered_by.name if triggered_by else "Fleet Operator",
-        input_payload_json=json.dumps({"filename": filename, "vesselName": vessel_name, "source": source_mode}),
-        final_output_json=json.dumps(output_summary),
-        node_timeline_json=json.dumps(timeline),
-        review_status="pending" if needs_review else "approved",
-        has_full_data=True,
-        synced_at=now,
-    )
-    db.add(ex)
+    existing_ex = db.query(Execution).filter(Execution.id == ex_id).first()
+    if existing_ex:
+        existing_ex.workflow_name = wf.name
+        existing_ex.status = "success"
+        existing_ex.stopped_at = now
+        existing_ex.duration_ms = total_ms
+        existing_ex.prompt_tokens = prompt_tokens
+        existing_ex.completion_tokens = completion_tokens
+        existing_ex.total_tokens = total_tokens
+        existing_ex.estimated_cost_usd = est_cost
+        existing_ex.model_name = "gpt-6-luna (90%) / gpt-6-sol (10%)"
+        existing_ex.final_output_json = json.dumps(output_summary)
+        existing_ex.node_timeline_json = json.dumps(timeline)
+        existing_ex.review_status = "pending" if needs_review else "approved"
+        existing_ex.has_full_data = True
+        existing_ex.synced_at = now
+        ex = existing_ex
+    else:
+        ex = Execution(
+            id=ex_id,
+            workflow_id=wf.id,
+            workflow_name=wf.name,
+            status="success",
+            mode=source_mode,
+            started_at=now,
+            stopped_at=now,
+            duration_ms=total_ms,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total_tokens,
+            estimated_cost_usd=est_cost,
+            model_name="gpt-6-luna (90%) / gpt-6-sol (10%)",
+            triggered_by_user_id=triggered_by.id if triggered_by else 1,
+            triggered_by_name=triggered_by.name if triggered_by else "Fleet Operator",
+            input_payload_json=json.dumps({"filename": filename, "vesselName": vessel_name, "source": source_mode}),
+            final_output_json=json.dumps(output_summary),
+            node_timeline_json=json.dumps(timeline),
+            review_status="pending" if needs_review else "approved",
+            has_full_data=True,
+            synced_at=now,
+        )
+        db.add(ex)
     db.flush()
 
     for p in parts_data:

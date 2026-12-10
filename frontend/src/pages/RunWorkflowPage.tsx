@@ -4,6 +4,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Copy, Play, Upload, Zap } from 'lucide-react';
 import { api, API_BASE_URL } from '../lib/api';
 
+const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB chunks (safe under Cloudflare 100 MB limit & 512 MB Render RAM)
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${bytes} B`;
+}
+
 export function RunWorkflowPage() {
   const qc = useQueryClient();
   const [tab, setTab] = useState<'upload' | 'presets' | 'scheduler'>('upload');
@@ -12,6 +20,8 @@ export function RunWorkflowPage() {
   const [sourceConnector, setSourceConnector] = useState('Manual Upload');
   const [ticketingTarget, setTicketingTarget] = useState('Built-in Marine Desk');
   const [running, setRunning] = useState(false);
+  const [progressPct, setProgressPct] = useState<number | null>(null);
+  const [statusLabel, setStatusLabel] = useState('');
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState('');
   const [snippetLang, setSnippetLang] = useState<'curl' | 'python' | 'js'>('curl');
@@ -32,6 +42,30 @@ export function RunWorkflowPage() {
     ]);
   };
 
+  const pollExecutionUntilDone = async (executionId: string) => {
+    setStatusLabel('Running 6-Agent PP-OCR Pipeline in background…');
+    for (let i = 0; i < 120; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const detail = (await api.get(`/executions/${executionId}`)).data;
+      if (detail.status !== 'running') {
+        if (detail.status === 'error') {
+          throw new Error(detail.error_message || 'Background pipeline failed.');
+        }
+        setResult({
+          ok: true,
+          executionId: detail.id,
+          durationMs: detail.duration_ms,
+          partsCount: detail.output?.partsExtracted?.length || 0,
+          jobsCount: detail.output?.maintenanceJobs?.length || 0,
+          avgConfidence: detail.output?.avgConfidence || 0.9,
+          output: detail.output,
+        });
+        return;
+      }
+    }
+    throw new Error('Processing is still running in background. Check Executions page shortly.');
+  };
+
   const handleUploadRun = async () => {
     if (!file) {
       setError('Select a .pdf, .png, .jpg, .txt, or .csv ship manual file first.');
@@ -40,18 +74,67 @@ export function RunWorkflowPage() {
     setError('');
     setResult(null);
     setRunning(true);
+    setProgressPct(0);
+    setStatusLabel('Preparing upload…');
+
     try {
-      const fd = new FormData();
-      fd.append('file', file);
-      fd.append('vessel_name', vesselName);
-      fd.append('ticketing_target', ticketingTarget);
-      const res = (await api.post('/pipeline/upload', fd)).data;
-      setResult(res);
+      let res: any;
+      if (file.size > 4 * 1024 * 1024) {
+        // Chunked upload for large 4 MB - 400 MB files
+        const initRes = (
+          await api.post('/pipeline/upload/init', {
+            filename: file.name,
+            vessel_name: vesselName,
+            ticketing_target: ticketingTarget,
+          })
+        ).data;
+        const uploadId = initRes.uploadId;
+        const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+
+        for (let idx = 0; idx < totalChunks; idx++) {
+          const start = idx * CHUNK_SIZE;
+          const end = Math.min(file.size, start + CHUNK_SIZE);
+          const chunkBlob = file.slice(start, end);
+          const fd = new FormData();
+          fd.append('upload_id', uploadId);
+          fd.append('chunk', chunkBlob, file.name);
+          setStatusLabel(`Uploading chunk ${idx + 1} of ${totalChunks} (${formatBytes(end)} / ${formatBytes(file.size)})…`);
+          await api.post('/pipeline/upload/chunk', fd, { timeout: 120000 });
+          setProgressPct(Math.round(((idx + 1) / totalChunks) * 100));
+        }
+
+        setStatusLabel('Assembling file & starting 6-Agent PP-OCR Pipeline…');
+        res = (
+          await api.post('/pipeline/upload/complete', {
+            upload_id: uploadId,
+            filename: file.name,
+            vessel_name: vesselName,
+            ticketing_target: ticketingTarget,
+          })
+        ).data;
+      } else {
+        setStatusLabel(`Uploading ${file.name} (${formatBytes(file.size)})…`);
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('vessel_name', vesselName);
+        fd.append('ticketing_target', ticketingTarget);
+        res = (await api.post('/pipeline/upload', fd, { timeout: 120000 })).data;
+        setProgressPct(100);
+      }
+
+      if (res.status === 'running' && res.executionId) {
+        await pollExecutionUntilDone(res.executionId);
+      } else {
+        setResult(res);
+      }
       await invalidateAll();
     } catch (err: any) {
-      setError(err?.response?.data?.detail || 'Upload extraction failed.');
+      const msg = err?.response?.data?.detail || err?.message || 'Upload extraction failed.';
+      setError(msg);
     } finally {
       setRunning(false);
+      setProgressPct(null);
+      setStatusLabel('');
     }
   };
 
@@ -64,7 +147,7 @@ export function RunWorkflowPage() {
       setResult(res);
       await invalidateAll();
     } catch (err: any) {
-      setError(err?.response?.data?.detail || 'Preset extraction failed.');
+      setError(err?.response?.data?.detail || err?.message || 'Preset extraction failed.');
     } finally {
       setRunning(false);
     }
@@ -100,7 +183,7 @@ export function RunWorkflowPage() {
       setResult(res);
       await invalidateAll();
     } catch (err: any) {
-      setError(err?.response?.data?.detail || 'Demo OCR failed.');
+      setError(err?.response?.data?.detail || err?.message || 'Demo OCR failed.');
     } finally {
       setRunning(false);
     }
@@ -120,7 +203,7 @@ export function RunWorkflowPage() {
       setResult(res);
       await invalidateAll();
     } catch (err: any) {
-      setError(err?.response?.data?.detail || 'API call failed.');
+      setError(err?.response?.data?.detail || err?.message || 'API call failed.');
     } finally {
       setRunning(false);
     }
@@ -167,12 +250,15 @@ export function RunWorkflowPage() {
             <label className="block border-2 border-dashed border-[var(--bd)] hover:border-[var(--brand)] rounded-xl p-6 text-center cursor-pointer bg-[var(--bg)]">
               <Upload className="w-6 h-6 mx-auto mb-2 text-[var(--brand)]" />
               <div className="text-xs font-semibold">
-                {file ? file.name : 'Click to upload .pdf, .png, .jpg, .txt, or .csv'}
+                {file ? `${file.name} (${formatBytes(file.size)})` : 'Click to upload .pdf, .png, .jpg, .txt, or .csv (supports up to 400 MB)'}
               </div>
               <input
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv"
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
+                onChange={(e) => {
+                  setFile(e.target.files?.[0] || null);
+                  setError('');
+                }}
                 className="hidden"
               />
             </label>
@@ -204,12 +290,30 @@ export function RunWorkflowPage() {
               </div>
             </div>
 
-            {error && <div className="text-xs text-[var(--bad)]">{error}</div>}
+            {running && (
+              <div className="p-3 rounded-xl bg-[var(--card2)] border border-[var(--bd)] space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[var(--brand)]">{statusLabel || 'Processing…'}</span>
+                  {progressPct !== null && <span className="font-mono">{progressPct}%</span>}
+                </div>
+                {progressPct !== null && (
+                  <div className="w-full h-2 rounded-full bg-[var(--bd)] overflow-hidden">
+                    <div className="h-full bg-[var(--brand)] transition-all" style={{ width: `${progressPct}%` }} />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {error && (
+              <div className="text-xs text-[var(--bad)] bg-[var(--bad)]/10 border border-[var(--bad)]/30 rounded-lg p-3">
+                {error}
+              </div>
+            )}
 
             <div className="flex flex-col sm:flex-row gap-2">
               <button onClick={handleUploadRun} disabled={running} className="af-btn-pri flex-1 py-2.5 text-xs flex items-center justify-center gap-2">
                 <Play className="w-3.5 h-3.5" />
-                {running ? '⏳ Running 6-Agent PP-OCR Pipeline…' : '▶ Run PP-OCR Extraction'}
+                {running ? '⏳ Processing…' : '▶ Run PP-OCR Extraction'}
               </button>
               <button
                 type="button"
@@ -310,7 +414,7 @@ export function RunWorkflowPage() {
         <h3 className="text-xs font-semibold text-[var(--mut)]">Live 6-Agent Pipeline Output</h3>
         {!result ? (
           <div className="text-xs text-[var(--mut)] py-12 text-center">
-            Upload a ship manual or trigger a preset to inspect PP-OCR text, extracted spare parts, and maintenance jobs.
+            Upload a ship manual (up to 400 MB) or trigger a preset to inspect PP-OCR text, extracted spare parts, and maintenance jobs.
           </div>
         ) : (
           <>

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
-import { Bell, Command, HelpCircle, Menu, Palette, RefreshCw, X } from 'lucide-react';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Bell, ChevronDown, Command, HelpCircle, Menu, Palette, RefreshCw, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { RoleView, useAuth } from '../lib/auth';
@@ -12,9 +12,11 @@ import { QuickGuideModal } from './QuickGuideModal';
 
 export function Layout() {
   const { roleView, setRoleView, isAdmin } = useAuth();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const [syncing, setSyncing] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [adminMenuOpen, setAdminMenuOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -60,6 +62,9 @@ export function Layout() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCmdOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setAdminMenuOpen(false);
+        setMobileOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -76,45 +81,43 @@ export function Layout() {
     }
   };
 
-  const navLinks = [
+  const primaryLinks = [
     { to: '/', label: 'Dashboard', end: true },
     { to: '/run', label: 'Run & Upload' },
     { to: '/executions', label: 'Executions' },
-    { to: '/marine', label: 'Parts & Maintenance' },
-    { to: '/review', label: 'Fallout Review', badge: reviewCount },
-    { to: '/knowledge', label: 'Knowledge Chat' },
-    ...(isAdmin
-      ? [
-          { to: '/users', label: 'Users' },
-          { to: '/access', label: 'Access' },
-          { to: '/activity', label: 'Activity' },
-          { to: '/settings', label: 'Settings' },
-        ]
-      : []),
+    { to: '/marine', label: 'Marine Ops' },
+    { to: '/review', label: 'Fallout', badge: reviewCount },
+    { to: '/knowledge', label: 'Knowledge' },
+  ];
+
+  const adminLinks = [
+    { to: '/users', label: 'Users' },
+    { to: '/access', label: 'Workflow Access' },
+    { to: '/activity', label: 'Activity Log' },
+    { to: '/settings', label: 'Settings & Diagnostics' },
   ];
 
   return (
     <div className="min-h-screen flex flex-col">
       <header className="cosmos-header">
         <div className="cosmos-container py-2 flex items-center justify-between gap-2 h-full">
-          <div className="flex items-center gap-2 overflow-x-auto">
+          <div className="flex items-center gap-2.5 min-w-0">
             <NavLink to="/" className="font-bold text-sm tracking-tight flex items-center gap-1.5 no-underline shrink-0">
               <span className="af-gt text-base">⬡ AgenticFoundry</span>
-              <span className="hidden xl:inline text-[11px] font-semibold opacity-70">Monitor</span>
             </NavLink>
-            <span className="hidden lg:inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[var(--bd)] shrink-0">
+            <span className="hidden xl:inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[var(--bd)] shrink-0">
               <span className="af-live" style={{ backgroundColor: n8nOnline ? 'var(--ok)' : 'var(--warn)' }} />
-              <span>LIVE · PP-OCRv4</span>
+              <span>PP-OCRv4</span>
             </span>
 
             <nav className="hidden lg:flex items-center gap-0.5">
-              {navLinks.map((item) => (
+              {primaryLinks.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
                   end={item.end}
                   className={({ isActive }) =>
-                    `px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap flex items-center gap-1 ${
+                    `px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap flex items-center gap-1 ${
                       isActive
                         ? 'bg-[var(--brand)]/15 text-[var(--brand)]'
                         : 'text-[var(--mut)] hover:text-[var(--tx)]'
@@ -129,6 +132,38 @@ export function Layout() {
                   )}
                 </NavLink>
               ))}
+
+              {isAdmin && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setAdminMenuOpen((v) => !v)}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[var(--mut)] hover:text-[var(--tx)] flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Admin</span>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                  {adminMenuOpen && (
+                    <div
+                      className="absolute left-0 top-full mt-1.5 w-48 af-card p-1.5 shadow-xl z-50"
+                      onMouseLeave={() => setAdminMenuOpen(false)}
+                    >
+                      {adminLinks.map((a) => (
+                        <button
+                          key={a.to}
+                          onClick={() => {
+                            setAdminMenuOpen(false);
+                            navigate(a.to);
+                          }}
+                          className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold hover:bg-[var(--brand)]/15 hover:text-[var(--brand)] cursor-pointer"
+                        >
+                          {a.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </nav>
           </div>
 
@@ -150,7 +185,7 @@ export function Layout() {
               <select
                 value={theme}
                 onChange={(e) => setTheme(e.target.value as ThemeId)}
-                className="bg-transparent text-[11px] font-semibold outline-none py-1 cursor-pointer"
+                className="bg-transparent text-[11px] font-semibold outline-none py-1 cursor-pointer max-w-[130px]"
                 aria-label="Color theme"
               >
                 {THEMES.map((t) => (
@@ -165,7 +200,6 @@ export function Layout() {
               title="Quick-Start Guide"
             >
               <HelpCircle className="w-3.5 h-3.5 text-[var(--brand)]" />
-              <span className="hidden xl:inline">Guide</span>
             </button>
 
             <button
@@ -211,11 +245,10 @@ export function Layout() {
 
         {mobileOpen && (
           <nav className="lg:hidden cosmos-container pt-0 pb-3 flex flex-wrap gap-1.5 bg-[var(--card)] border-b border-[var(--bd)]">
-            {navLinks.map((item) => (
+            {[...primaryLinks, ...(isAdmin ? adminLinks : [])].map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
-                end={item.end}
                 onClick={() => setMobileOpen(false)}
                 className={({ isActive }) =>
                   `px-3 py-2 min-h-[44px] flex items-center rounded-lg text-xs font-semibold ${
