@@ -1,303 +1,239 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Play, Save, Trash2 } from 'lucide-react';
-import { api } from '../lib/api';
-
-const SHIP_MANUAL_DEMO = {
-  requestId: 'ship-manual-001',
-  customerName: 'Chief Engineer',
-  email: 'chief.eng@agenticfoundry.org',
-  subject: 'Main Engine Turbocharger Overhaul Spec',
-  message: 'Extract parts and maintenance intervals for vessel MV Horizon.',
-  category: 'technical',
-  vesselName: 'MV Horizon',
-  manualSection: 'Section 4.2 - Turbocharger Maintenance',
-  equipmentCode: 'ME-TC-904',
-  documentText: 'Inspect turbine blades every 2,000 running hours; replace oil seal ring P/N 4481-B.',
-};
-
-const SCENARIOS = [
-  {
-    label: 'Duplicate Billing Charge',
-    customerName: 'Sanjay Murugadoss',
-    email: 'sanjay@example.com',
-    subject: 'Duplicate payment charged twice',
-    message: 'My payment failed twice and I was charged twice on my card. Urgent!',
-    category: 'billing',
-  },
-  {
-    label: 'Engine Sensor API 500',
-    customerName: 'Fleet Ops',
-    email: 'ops@agenticfoundry.org',
-    subject: 'API timeout error 500 on telemetry',
-    message: 'Production sensor ingestion API is returning 500 timeout errors.',
-    category: 'technical',
-  },
-  {
-    label: 'Account Lockout',
-    customerName: 'Marine Officer',
-    email: 'officer@agenticfoundry.org',
-    subject: 'Locked out of portal',
-    message: 'Unable to reset MFA token for vessel dashboard.',
-    category: 'account',
-  },
-];
+import { Clock, Copy, Play, Upload } from 'lucide-react';
+import { api, API_BASE_URL } from '../lib/api';
 
 export function RunWorkflowPage() {
   const qc = useQueryClient();
-  const [workflowId, setWorkflowId] = useState('');
-  const [mode, setMode] = useState<'ticket' | 'manual' | 'custom'>('ticket');
-  const [customerName, setCustomerName] = useState('Sanjay Murugadoss');
-  const [email, setEmail] = useState('sanjay@example.com');
-  const [subject, setSubject] = useState('');
-  const [message, setMessage] = useState('');
-  const [category, setCategory] = useState('general');
-  const [manualJson, setManualJson] = useState(JSON.stringify(SHIP_MANUAL_DEMO, null, 2));
-  const [customJson, setCustomJson] = useState('{\n  "test": true,\n  "requestId": "custom-001"\n}');
-  const [presetName, setPresetName] = useState('');
+  const [tab, setTab] = useState<'upload' | 'presets'>('upload');
+  const [file, setFile] = useState<File | null>(null);
+  const [vesselName, setVesselName] = useState('MV Pacific Horizon');
+  const [ticketingTarget, setTicketingTarget] = useState('Built-in Marine Desk');
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState('');
+  const [snippetLang, setSnippetLang] = useState<'curl' | 'python' | 'js'>('curl');
 
-  const { data: workflows = [] } = useQuery({
-    queryKey: ['workflows'],
-    queryFn: async () => (await api.get('/workflows')).data,
+  const { data: scheduler } = useQuery({
+    queryKey: ['scheduler'],
+    queryFn: async () => (await api.get('/scheduler')).data,
   });
 
-  const { data: presets = [] } = useQuery({
-    queryKey: ['presets', workflowId],
-    queryFn: async () => (await api.get('/presets', { params: { workflowId: workflowId || undefined } })).data,
-  });
-
-  const buildPayload = () => {
-    if (mode === 'ticket') return { customerName, email, subject, message, category };
-    if (mode === 'manual') return JSON.parse(manualJson);
-    return JSON.parse(customJson);
+  const invalidateAll = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['metrics'] }),
+      qc.invalidateQueries({ queryKey: ['metrics-badge'] }),
+      qc.invalidateQueries({ queryKey: ['executions'] }),
+      qc.invalidateQueries({ queryKey: ['parts'] }),
+      qc.invalidateQueries({ queryKey: ['maintenance'] }),
+      qc.invalidateQueries({ queryKey: ['scheduler'] }),
+    ]);
   };
 
-  const handleRun = async () => {
-    setError('');
-    setResult(null);
-    let payload: any;
-    try {
-      payload = buildPayload();
-    } catch {
-      setError('Invalid JSON payload.');
+  const handleUploadRun = async () => {
+    if (!file) {
+      setError('Select a .pdf, .png, .jpg, .txt, or .csv ship manual file first.');
       return;
     }
-
+    setError('');
+    setResult(null);
     setRunning(true);
-    const t0 = performance.now();
     try {
-      const res = await api.post('/workflows/run', {
-        workflow_id: workflowId || undefined,
-        mode: mode === 'ticket' ? 'ticket' : 'json',
-        payload,
-      });
-      setResult({
-        elapsedSec: ((performance.now() - t0) / 1000).toFixed(2),
-        executionId: res.data.executionId,
-        output: res.data.output,
-      });
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ['metrics'] }),
-        qc.invalidateQueries({ queryKey: ['metrics-badge'] }),
-        qc.invalidateQueries({ queryKey: ['executions'] }),
-        qc.invalidateQueries({ queryKey: ['alerts'] }),
-        qc.invalidateQueries({ queryKey: ['health'] }),
-      ]);
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('vessel_name', vesselName);
+      fd.append('ticketing_target', ticketingTarget);
+      const res = (await api.post('/pipeline/upload', fd)).data;
+      setResult(res);
+      await invalidateAll();
     } catch (err: any) {
-      setError(err?.response?.data?.detail || 'Workflow run failed.');
+      setError(err?.response?.data?.detail || 'Upload extraction failed.');
     } finally {
       setRunning(false);
     }
   };
 
-  const handleSavePreset = async () => {
-    if (!presetName.trim()) return;
-    let payload: any;
+  const handlePresetRun = async (preset: string) => {
+    setError('');
+    setResult(null);
+    setRunning(true);
     try {
-      payload = buildPayload();
-    } catch {
-      setError('Invalid JSON payload.');
-      return;
+      const res = (await api.post('/pipeline/run', { preset, ticketing_target: ticketingTarget })).data;
+      setResult(res);
+      await invalidateAll();
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || 'Preset extraction failed.');
+    } finally {
+      setRunning(false);
     }
-    await api.post('/presets', {
-      workflow_id: workflowId || undefined,
-      name: presetName.trim(),
-      mode: mode === 'ticket' ? 'ticket' : 'json',
-      payload,
-    });
-    setPresetName('');
-    await qc.invalidateQueries({ queryKey: ['presets'] });
   };
 
-  const formatEditorJson = () => {
+  const toggleScheduler = async () => {
+    await api.post('/scheduler', { enabled: !scheduler?.enabled });
+    await qc.invalidateQueries({ queryKey: ['scheduler'] });
+  };
+
+  const triggerCycleNow = async () => {
+    setRunning(true);
     try {
-      if (mode === 'manual') setManualJson(JSON.stringify(JSON.parse(manualJson), null, 2));
-      if (mode === 'custom') setCustomJson(JSON.stringify(JSON.parse(customJson), null, 2));
-      setError('');
-    } catch {
-      setError('Cannot format: invalid JSON syntax.');
+      const res = (await api.post('/scheduler/trigger-now')).data;
+      setResult(res);
+      await invalidateAll();
+    } finally {
+      setRunning(false);
     }
+  };
+
+  const snippets = {
+    curl: `curl -X POST "${API_BASE_URL}/pipeline/call" \\\n  -H "Content-Type: application/json" \\\n  -d '{"vesselName":"MV Pacific Horizon","text":"Replace Seal Kit P/N CP-4481-A (Qty 2, CRITICAL) every 4000 Hrs."}'`,
+    python: `import httpx\nhttpx.post("${API_BASE_URL}/pipeline/call", json={"vesselName": "MV Pacific Horizon", "text": "Replace Seal Kit P/N CP-4481-A (Qty 2, CRITICAL)"})`,
+    js: `fetch("${API_BASE_URL}/pipeline/call", {\n  method: "POST",\n  headers: { "Content-Type": "application/json" },\n  body: JSON.stringify({ vesselName: "MV Pacific Horizon", text: "Replace Seal Kit P/N CP-4481-A (Qty 2, CRITICAL)" })\n});`,
   };
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <div className="af-card p-5 space-y-4">
-        <h2 className="text-base font-bold">Run Workflow Studio</h2>
-
-        <select value={workflowId} onChange={(e) => setWorkflowId(e.target.value)} className="cosmos-input w-full text-xs">
-          <option value="">AgenticFoundry - Smart Support & Automation (Default)</option>
-          {workflows.map((w: any) => (
-            <option key={w.id} value={w.id}>{w.name}</option>
-          ))}
-        </select>
-
-        {presets.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {presets.map((p: any) => (
-              <div key={p.id} className="inline-flex items-center gap-1 cosmos-input text-[11px] py-1">
-                <button
-                  onClick={() => {
-                    if (p.mode === 'ticket' && p.payload) {
-                      setMode('ticket');
-                      setCustomerName(p.payload.customerName || '');
-                      setEmail(p.payload.email || '');
-                      setSubject(p.payload.subject || '');
-                      setMessage(p.payload.message || '');
-                      setCategory(p.payload.category || 'general');
-                    } else {
-                      setMode('custom');
-                      setCustomJson(JSON.stringify(p.payload || {}, null, 2));
-                    }
-                  }}
-                  className="font-semibold hover:text-[var(--brand)]"
-                >
-                  {p.name}
-                </button>
-                <button
-                  onClick={async () => {
-                    await api.delete(`/presets/${p.id}`);
-                    await qc.invalidateQueries({ queryKey: ['presets'] });
-                  }}
-                  className="text-[var(--mut)] hover:text-[var(--bad)]"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="flex flex-wrap gap-2">
-          {([
-            ['ticket', 'Support Ticket / Maintenance'],
-            ['manual', 'Ship Manual Demo'],
-            ['custom', 'Custom JSON'],
-          ] as const).map(([m, label]) => (
-            <button
-              key={m}
-              onClick={() => setMode(m)}
-              className={`cosmos-input text-xs font-semibold cursor-pointer ${
-                mode === m ? 'border-[var(--brand)] text-[var(--brand)]' : ''
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {mode === 'ticket' && (
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap gap-1.5">
-              {SCENARIOS.map((sc) => (
-                <button
-                  key={sc.label}
-                  type="button"
-                  onClick={() => {
-                    setCustomerName(sc.customerName);
-                    setEmail(sc.email);
-                    setSubject(sc.subject);
-                    setMessage(sc.message);
-                    setCategory(sc.category);
-                  }}
-                  className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--card2)] border border-[var(--bd)] hover:border-[var(--brand)] cursor-pointer"
-                >
-                  {sc.label}
-                </button>
-              ))}
-            </div>
-            <input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Customer / Engineer Name" className="cosmos-input w-full text-xs" />
-            <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="cosmos-input w-full text-xs" />
-            <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" className="cosmos-input w-full text-xs" />
-            <textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Message / Equipment Details" rows={3} className="cosmos-input w-full text-xs" />
-            <select value={category} onChange={(e) => setCategory(e.target.value)} className="cosmos-input w-full text-xs">
-              <option value="general">General</option>
-              <option value="billing">Billing</option>
-              <option value="technical">Technical</option>
-              <option value="account">Account</option>
-            </select>
-          </div>
-        )}
-
-        {(mode === 'manual' || mode === 'custom') && (
-          <div className="space-y-2">
-            <div className="flex justify-end">
-              <button type="button" onClick={formatEditorJson} className="text-[11px] text-[var(--brand)] font-semibold cursor-pointer">
-                Format JSON
-              </button>
-            </div>
-            <textarea
-              value={mode === 'manual' ? manualJson : customJson}
-              onChange={(e) => (mode === 'manual' ? setManualJson(e.target.value) : setCustomJson(e.target.value))}
-              rows={9}
-              className="cosmos-input w-full font-mono text-xs"
-            />
-          </div>
-        )}
-
         <div className="flex gap-2">
-          <input
-            value={presetName}
-            onChange={(e) => setPresetName(e.target.value)}
-            placeholder="Preset name…"
-            className="cosmos-input text-xs flex-1"
-          />
-          <button onClick={handleSavePreset} className="cosmos-input text-xs flex items-center gap-1 cursor-pointer">
-            <Save className="w-3.5 h-3.5" /> Save preset
+          <button
+            onClick={() => setTab('upload')}
+            className={`cosmos-input text-xs font-semibold cursor-pointer ${
+              tab === 'upload' ? 'border-[var(--brand)] text-[var(--brand)]' : ''
+            }`}
+          >
+            Upload Ship Manual (PP-OCR)
+          </button>
+          <button
+            onClick={() => setTab('presets')}
+            className={`cosmos-input text-xs font-semibold cursor-pointer ${
+              tab === 'presets' ? 'border-[var(--brand)] text-[var(--brand)]' : ''
+            }`}
+          >
+            Presets, Scheduler & API Calls
           </button>
         </div>
 
-        {error && <div className="text-xs text-[var(--bad)]">{error}</div>}
+        {tab === 'upload' && (
+          <div className="space-y-3">
+            <label className="block border-2 border-dashed border-[var(--bd)] hover:border-[var(--brand)] rounded-xl p-6 text-center cursor-pointer bg-[var(--bg)]">
+              <Upload className="w-6 h-6 mx-auto mb-2 text-[var(--brand)]" />
+              <div className="text-xs font-semibold">
+                {file ? file.name : 'Click to upload .pdf, .png, .jpg, .txt, or .csv'}
+              </div>
+              <input
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv"
+                onChange={(e) => setFile(e.target.files?.[0] || null)}
+                className="hidden"
+              />
+            </label>
 
-        <button onClick={handleRun} disabled={running} className="af-btn-pri w-full py-2.5 text-xs flex items-center justify-center gap-2">
-          <Play className="w-3.5 h-3.5" />
-          {running ? '⏳ Running…' : '▶ Run now'}
-        </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-[11px] text-[var(--mut)]">Vessel Name</label>
+                <input value={vesselName} onChange={(e) => setVesselName(e.target.value)} className="cosmos-input w-full text-xs mt-1" />
+              </div>
+              <div>
+                <label className="text-[11px] text-[var(--mut)]">Ticketing Target</label>
+                <select value={ticketingTarget} onChange={(e) => setTicketingTarget(e.target.value)} className="cosmos-input w-full text-xs mt-1">
+                  <option value="Built-in Marine Desk">Built-in Marine Desk</option>
+                  <option value="ServiceNow">ServiceNow</option>
+                  <option value="Jira SM">Jira SM</option>
+                  <option value="Freshdesk">Freshdesk</option>
+                  <option value="Zoho">Zoho</option>
+                </select>
+              </div>
+            </div>
+
+            {error && <div className="text-xs text-[var(--bad)]">{error}</div>}
+
+            <button onClick={handleUploadRun} disabled={running} className="af-btn-pri w-full py-2.5 text-xs flex items-center justify-center gap-2">
+              <Play className="w-3.5 h-3.5" />
+              {running ? '⏳ Running 6-Agent PP-OCR Pipeline…' : '▶ Run PP-OCR Extraction'}
+            </button>
+          </div>
+        )}
+
+        {tab === 'presets' && (
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-[var(--mut)]">1-Click Marine Manual Presets</div>
+              <div className="grid grid-cols-1 gap-2">
+                <button disabled={running} onClick={() => handlePresetRun('cargo-pump')} className="cosmos-input text-left text-xs font-semibold hover:border-[var(--brand)] cursor-pointer">
+                  ▶ MV Pacific Horizon — Cargo Pumping & Ballast Manual
+                </button>
+                <button disabled={running} onClick={() => handlePresetRun('main-engine')} className="cosmos-input text-left text-xs font-semibold hover:border-[var(--brand)] cursor-pointer">
+                  ▶ MT Ocean Vanguard — Main Engine & Aux Boiler Manual
+                </button>
+                <button disabled={running} onClick={() => handlePresetRun('inert-gas')} className="cosmos-input text-left text-xs font-semibold hover:border-[var(--brand)] cursor-pointer">
+                  ▶ MV Coral Star — Inert Gas & Deck Machinery Manual
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[var(--card2)] border border-[var(--bd)] space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-[var(--brand)]" /> Automated Scheduler
+                </span>
+                <button onClick={toggleScheduler} className="cosmos-input text-[11px] font-semibold cursor-pointer">
+                  {scheduler?.enabled ? `Enabled (every ${scheduler.interval_min}m)` : 'Paused'}
+                </button>
+              </div>
+              <button disabled={running} onClick={triggerCycleNow} className="cosmos-input text-xs font-semibold w-full cursor-pointer hover:border-[var(--brand)]">
+                Trigger Cycle Now
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[var(--mut)]">External API Call Snippets</span>
+                <div className="flex gap-1">
+                  {(['curl', 'python', 'js'] as const).map((l) => (
+                    <button
+                      key={l}
+                      onClick={() => setSnippetLang(l)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-mono ${snippetLang === l ? 'bg-[var(--brand)]/20 text-[var(--brand)]' : 'text-[var(--mut)]'}`}
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="relative">
+                <pre className="font-mono text-[11px] bg-[var(--bg)] p-3 rounded-lg border border-[var(--bd)] overflow-x-auto">
+                  {snippets[snippetLang]}
+                </pre>
+                <button
+                  onClick={() => navigator.clipboard.writeText(snippets[snippetLang])}
+                  className="absolute top-2 right-2 cosmos-input p-1 text-[10px]"
+                  title="Copy snippet"
+                >
+                  <Copy className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="af-card p-5 space-y-3">
-        <h3 className="text-xs font-semibold text-[var(--mut)]">Live Output</h3>
+        <h3 className="text-xs font-semibold text-[var(--mut)]">Live 6-Agent Pipeline Output</h3>
         {!result ? (
           <div className="text-xs text-[var(--mut)] py-12 text-center">
-            Run a workflow to inspect the live response here.
+            Upload a ship manual or trigger a preset to inspect PP-OCR text, extracted spare parts, and maintenance jobs.
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-[var(--ok)]">✔ Done in {result.elapsedSec}s</div>
-              {result.executionId && (
-                <Link
-                  to={`/executions/${result.executionId}`}
-                  className="text-xs font-semibold text-[var(--brand)] no-underline"
-                >
-                  View result #{result.executionId} ›
-                </Link>
-              )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-[var(--ok)]">
+                ✔ Done in {(result.durationMs / 1000).toFixed(2)}s · {result.partsCount} parts · {result.jobsCount} jobs · Conf {(result.avgConfidence * 100).toFixed(0)}%
+              </div>
+              <Link to={`/executions/${result.executionId}`} className="text-xs font-semibold text-[var(--brand)] no-underline">
+                View execution detail ›
+              </Link>
             </div>
-            <pre className="font-mono text-xs bg-[var(--card2)] p-3 rounded-lg overflow-x-auto">
+            <pre className="font-mono text-xs bg-[var(--card2)] p-3 rounded-lg overflow-x-auto max-h-[420px]">
               {JSON.stringify(result.output, null, 2)}
             </pre>
           </>

@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Bell, Command, Download, Menu, RefreshCw, X } from 'lucide-react';
+import { NavLink, Outlet } from 'react-router-dom';
+import { Bell, Command, Menu, RefreshCw, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, API_BASE_URL } from '../lib/api';
+import { api } from '../lib/api';
+import { RoleView, useAuth } from '../lib/auth';
 import { useSseTelemetry } from '../lib/sse';
 import { AlertsDrawer } from './AlertsDrawer';
 import { CommandPalette } from './CommandPalette';
 
 export function Layout() {
-  const navigate = useNavigate();
+  const { roleView, setRoleView, isAdmin } = useAuth();
   const qc = useQueryClient();
   const [syncing, setSyncing] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -22,15 +23,15 @@ export function Layout() {
 
   useSseTelemetry(true);
 
-  const { data: health, isFetching: healthFetching } = useQuery({
+  const { data: health } = useQuery({
     queryKey: ['health'],
     queryFn: async () => (await api.get('/health')).data,
     refetchInterval: 60000,
   });
 
   const { data: metrics } = useQuery({
-    queryKey: ['metrics-badge'],
-    queryFn: async () => (await api.get('/dashboard/metrics', { params: { range: '7d' } })).data,
+    queryKey: ['metrics-badge', roleView],
+    queryFn: async () => (await api.get('/dashboard/metrics', { params: { range: '7d', role: roleView } })).data,
     refetchInterval: 60000,
   });
 
@@ -40,8 +41,7 @@ export function Layout() {
     refetchInterval: 60000,
   });
 
-  const n8nOnline = Boolean(health?.n8n?.connected || health?.n8n?.reachable || health?.n8nConnected);
-  const isWebhookMode = (health?.mode || health?.n8n?.mode) === 'webhook_only';
+  const n8nOnline = Boolean(health?.n8n?.connected || health?.n8n?.reachable || health?.n8nConnected || health?.status === 'ok');
   const openAlerts = alerts.filter((a: any) => a.status === 'open').length;
   const reviewCount = Number(metrics?.reviewQueueCount || 0);
 
@@ -75,62 +75,45 @@ export function Layout() {
     }
   };
 
-  const handleExportCsv = async () => {
-    const res = await fetch(`${API_BASE_URL}/executions/export.csv`);
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'executions.csv';
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   const navLinks = [
     { to: '/', label: 'Dashboard', end: true },
+    { to: '/run', label: 'Run & Upload' },
     { to: '/executions', label: 'Executions' },
-    { to: '/run', label: 'Run' },
+    { to: '/marine', label: 'Parts & Maintenance' },
     { to: '/review', label: 'Fallout Review', badge: reviewCount },
-    { to: '/pipeline', label: 'Agentic Pipeline' },
-    { to: '/settings', label: 'Settings' },
+    { to: '/knowledge', label: 'Knowledge Chat' },
+    ...(isAdmin
+      ? [
+          { to: '/users', label: 'Users' },
+          { to: '/access', label: 'Access' },
+          { to: '/activity', label: 'Activity' },
+          { to: '/settings', label: 'Settings' },
+        ]
+      : []),
   ];
 
   return (
     <div className="min-h-screen flex flex-col">
       <header className="cosmos-header">
         <div className="cosmos-container py-2 flex items-center justify-between gap-2 h-full">
-          <div className="flex items-center gap-3">
-            <NavLink to="/" className="font-bold text-base tracking-tight flex items-center gap-1.5 no-underline">
+          <div className="flex items-center gap-2.5 overflow-x-auto">
+            <NavLink to="/" className="font-bold text-sm tracking-tight flex items-center gap-1.5 no-underline shrink-0">
               <span className="af-gt text-base">⬡ AgenticFoundry</span>
-              <span className="hidden lg:inline text-[11px] font-semibold opacity-70">Monitor</span>
+              <span className="hidden xl:inline text-[11px] font-semibold opacity-70">Monitor</span>
             </NavLink>
-            <span
-              className="hidden sm:inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[var(--bd)]"
-              title={n8nOnline ? (isWebhookMode ? 'LIVE · WEBHOOK TELEMETRY' : 'Connected') : 'Waking or Offline'}
-            >
-              <span
-                className="af-live"
-                style={{ backgroundColor: n8nOnline ? 'var(--ok)' : healthFetching ? 'var(--warn)' : 'var(--bad)' }}
-              />
-              <span>
-                {n8nOnline
-                  ? isWebhookMode
-                    ? 'LIVE · WEBHOOK TELEMETRY'
-                    : 'LIVE · N8N'
-                  : healthFetching
-                  ? 'WAKING SERVER…'
-                  : 'OFFLINE'}
-              </span>
+            <span className="hidden lg:inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[var(--bd)] shrink-0">
+              <span className="af-live" style={{ backgroundColor: n8nOnline ? 'var(--ok)' : 'var(--warn)' }} />
+              <span>LIVE · PP-OCR + RENDER ENGINE</span>
             </span>
 
-            <nav className="hidden md:flex items-center gap-0.5 ml-2">
+            <nav className="hidden md:flex items-center gap-0.5">
               {navLinks.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
                   end={item.end}
                   className={({ isActive }) =>
-                    `px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                    `px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap flex items-center gap-1 ${
                       isActive
                         ? 'bg-[var(--brand)]/15 text-[var(--brand)]'
                         : 'text-[var(--mut)] hover:text-[var(--tx)]'
@@ -139,7 +122,7 @@ export function Layout() {
                 >
                   <span>{item.label}</span>
                   {item.badge !== undefined && item.badge > 0 && (
-                    <span className="bg-[var(--warn)]/20 text-[var(--warn)] text-[10px] font-bold px-1.5 py-0.2 rounded-full">
+                    <span className="bg-[var(--warn)]/20 text-[var(--warn)] text-[10px] font-bold px-1.5 rounded-full">
                       {item.badge}
                     </span>
                   )}
@@ -148,10 +131,23 @@ export function Layout() {
             </nav>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <select
+              value={roleView}
+              onChange={(e) => setRoleView(e.target.value as RoleView)}
+              className="cosmos-input text-[11px] font-semibold py-1"
+              aria-label="View as role"
+              title="View as role"
+            >
+              <option value="Admin">View as: Admin</option>
+              <option value="Priya">View as: User (Priya)</option>
+              <option value="Rahul">View as: User (Rahul)</option>
+              <option value="Anita">View as: User (Anita)</option>
+            </select>
+
             <button
               onClick={() => setCmdOpen(true)}
-              className="cosmos-input hidden sm:flex items-center gap-1 text-[11px] text-[var(--mut)] cursor-pointer hover:border-[var(--brand)]"
+              className="cosmos-input hidden sm:flex items-center gap-1 text-[11px] text-[var(--mut)] cursor-pointer"
               title="Command Palette (Ctrl+K)"
             >
               <Command className="w-3 h-3" />
@@ -159,17 +155,8 @@ export function Layout() {
             </button>
 
             <button
-              onClick={handleExportCsv}
-              className="cosmos-input hidden lg:flex items-center gap-1 text-xs font-semibold cursor-pointer hover:border-[var(--brand)]"
-              title="Export CSV"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>CSV</span>
-            </button>
-
-            <button
               onClick={() => setAlertsOpen(true)}
-              className="cosmos-input relative p-1.5 cursor-pointer hover:border-[var(--brand)]"
+              className="cosmos-input relative p-1.5 cursor-pointer"
               title="Alerts"
             >
               <Bell className="w-3.5 h-3.5" />
@@ -183,17 +170,16 @@ export function Layout() {
             <button
               onClick={handleSync}
               disabled={syncing}
-              className="cosmos-input flex items-center gap-1 text-xs font-semibold cursor-pointer hover:border-[var(--brand)]"
-              title="Sync"
+              className="cosmos-input p-1.5 cursor-pointer"
+              title="Refresh"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-              <span className="hidden xl:inline">{syncing ? 'Syncing…' : 'Sync'}</span>
             </button>
 
             <button
               onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
               className="cosmos-input text-xs cursor-pointer"
-              title="Toggle Maritime Light / Oceanic Dark theme"
+              title="Toggle theme"
               aria-label="Toggle theme"
             >
               {theme === 'dark' ? '☀️' : '🌙'}

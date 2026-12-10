@@ -35,6 +35,11 @@ def get_settings_endpoint(_admin: User = Depends(require_admin), db: Session = D
         "failure_burst_threshold": s.failure_burst_threshold,
         "alert_webhook_url_masked": "••••••••••••" if s.alert_webhook_url else "",
         "has_alert_webhook": bool(s.alert_webhook_url),
+        "orchestrator_mode": s.orchestrator_mode,
+        "ticketing_target": s.ticketing_target,
+        "storage_source": s.storage_source,
+        "scheduler_enabled": s.scheduler_enabled,
+        "scheduler_interval_min": s.scheduler_interval_min,
         "last_sync_at": s.last_sync_at.isoformat() if s.last_sync_at else None,
     }
 
@@ -77,6 +82,16 @@ def update_settings_endpoint(
         s.failure_burst_threshold = body.failure_burst_threshold
     if body.alert_webhook_url is not None and not body.alert_webhook_url.startswith("••••"):
         s.alert_webhook_url = body.alert_webhook_url.strip()
+    if body.orchestrator_mode in ("native_render", "n8n_later"):
+        s.orchestrator_mode = body.orchestrator_mode
+    if body.ticketing_target is not None:
+        s.ticketing_target = body.ticketing_target.strip()
+    if body.storage_source is not None:
+        s.storage_source = body.storage_source.strip()
+    if body.scheduler_enabled is not None:
+        s.scheduler_enabled = body.scheduler_enabled
+    if body.scheduler_interval_min is not None:
+        s.scheduler_interval_min = max(1, body.scheduler_interval_min)
 
     db.commit()
     log_activity(db, "admin_change", "Updated application settings", user=admin, ip_address=get_client_ip(request))

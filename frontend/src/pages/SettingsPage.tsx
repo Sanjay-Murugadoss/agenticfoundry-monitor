@@ -35,6 +35,8 @@ export function SettingsPage() {
   useEffect(() => {
     if (settings) {
       setForm({
+        orchestrator_mode: settings.orchestrator_mode || 'native_render',
+        ticketing_target: settings.ticketing_target || 'Built-in Marine Desk',
         n8n_base_url: settings.n8n_base_url || '',
         n8n_api_key: settings.n8n_api_key_masked || '',
         n8n_webhook_url: settings.n8n_webhook_url || '',
@@ -96,6 +98,23 @@ export function SettingsPage() {
       {tab === 'connection' && (
         <div className="af-card p-5 space-y-3 max-w-2xl">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs text-[var(--mut)]">Orchestrator Mode</label>
+              <select value={form.orchestrator_mode || 'native_render'} onChange={(e) => setForm({ ...form, orchestrator_mode: e.target.value })} className="cosmos-input w-full text-xs mt-1">
+                <option value="native_render">Native Render (PP-OCR + 6-Agent Engine)</option>
+                <option value="n8n_later">External n8n Cloud</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-[var(--mut)]">Default Ticketing Target</label>
+              <select value={form.ticketing_target || 'Built-in Marine Desk'} onChange={(e) => setForm({ ...form, ticketing_target: e.target.value })} className="cosmos-input w-full text-xs mt-1">
+                <option value="Built-in Marine Desk">Built-in Marine Desk</option>
+                <option value="ServiceNow">ServiceNow</option>
+                <option value="Jira SM">Jira SM</option>
+                <option value="Freshdesk">Freshdesk</option>
+                <option value="Zoho">Zoho</option>
+              </select>
+            </div>
             <div>
               <label className="text-xs text-[var(--mut)]">n8n Cloud URL</label>
               <input value={form.n8n_base_url || ''} onChange={(e) => setForm({ ...form, n8n_base_url: e.target.value })} className="cosmos-input w-full text-xs mt-1" />

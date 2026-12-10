@@ -1,0 +1,54 @@
+import io
+from PIL import Image, ImageDraw
+
+
+def test_ppocr_image_and_upload_pipeline(client):
+    # Create an in-memory PNG manual image
+    img = Image.new("RGB", (400, 120), color=(255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    draw.text((20, 40), "P/N CP-9901-X CRITICAL Qty 2", fill=(0, 0, 0))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+
+    up = client.post(
+        "/api/pipeline/upload",
+        files={"file": ("cargo_pump_scan.png", buf, "image/png")},
+        data={"vessel_name": "MV Horizon", "ticketing_target": "ServiceNow"},
+    )
+    assert up.status_code == 200
+    data = up.json()
+    assert data["ok"] is True
+    assert data["partsCount"] >= 1
+    assert data["jobsCount"] >= 1
+
+
+def test_preset_run_parts_maintenance_knowledge_and_scheduler(client):
+    # Preset run
+    run_resp = client.post("/api/pipeline/run", json={"preset": "cargo-pump"})
+    assert run_resp.status_code == 200
+    assert run_resp.json()["partsCount"] >= 2
+
+    # Parts & CSV export
+    parts = client.get("/api/parts").json()
+    assert len(parts) >= 3
+    csv_resp = client.get("/api/parts/export.csv")
+    assert csv_resp.status_code == 200
+    assert "Part Number" in csv_resp.text
+
+    # Maintenance & update
+    jobs = client.get("/api/maintenance").json()
+    assert len(jobs) >= 2
+    jid = jobs[0]["id"]
+    upd = client.patch(f"/api/maintenance/{jid}", json={"status": "Completed"})
+    assert upd.status_code == 200
+
+    # Knowledge RAG chat with citations
+    chat = client.post("/api/knowledge/chat", json={"question": "Cargo Pump Mechanical Seal Kit"})
+    assert chat.status_code == 200
+    assert len(chat.json()["citations"]) >= 1
+
+    # Automated scheduler trigger
+    sched = client.post("/api/scheduler/trigger-now")
+    assert sched.status_code == 200
+    assert sched.json()["ok"] is True

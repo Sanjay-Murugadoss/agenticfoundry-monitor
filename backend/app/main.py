@@ -17,11 +17,14 @@ from app.routers import (
     dashboard,
     executions,
     health,
+    marine,
     settings as settings_router,
     stream,
     users,
     workflows,
 )
+from datetime import datetime, timezone
+from app.services.scheduler_service import trigger_scheduled_cycle
 from app.services.seed_service import ensure_seeded
 from app.services.sync_service import get_app_setting, prune_old_activity_logs, sync_from_n8n
 
@@ -36,7 +39,15 @@ async def _background_sync_loop() -> None:
             try:
                 setting = get_app_setting(db)
                 interval = max(15, int(setting.sync_interval_sec or 60))
-                await sync_from_n8n(db)
+                if setting.orchestrator_mode != "native_render":
+                    await sync_from_n8n(db)
+                elif setting.scheduler_enabled:
+                    now = datetime.now(timezone.utc)
+                    nxt = setting.next_scheduler_run_at
+                    if nxt and nxt.tzinfo is None:
+                        nxt = nxt.replace(tzinfo=timezone.utc)
+                    if nxt and now >= nxt:
+                        await trigger_scheduled_cycle(db, reason="automated-interval")
                 prune_old_activity_logs(db, days=7)
             finally:
                 db.close()
@@ -46,13 +57,20 @@ async def _background_sync_loop() -> None:
 
 
 def _ensure_review_columns() -> None:
-    """Safely add review_status and reviewer_notes to existing tables on upgrade."""
+    """Safely add new columns to existing tables on upgrade."""
     try:
         with engine.begin() as conn:
             dialect = engine.dialect.name
             if dialect == "postgresql":
                 conn.execute(text("ALTER TABLE executions ADD COLUMN IF NOT EXISTS review_status VARCHAR(30)"))
                 conn.execute(text("ALTER TABLE executions ADD COLUMN IF NOT EXISTS reviewer_notes TEXT"))
+                conn.execute(text("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS orchestrator_mode VARCHAR(30) DEFAULT 'native_render'"))
+                conn.execute(text("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS ticketing_target VARCHAR(60) DEFAULT 'Built-in Marine Desk'"))
+                conn.execute(text("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS storage_source VARCHAR(60) DEFAULT 'Upload / Local'"))
+                conn.execute(text("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS scheduler_enabled BOOLEAN DEFAULT TRUE"))
+                conn.execute(text("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS scheduler_interval_min INTEGER DEFAULT 15"))
+                conn.execute(text("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS last_scheduler_run_at TIMESTAMPTZ"))
+                conn.execute(text("ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS next_scheduler_run_at TIMESTAMPTZ"))
             else:
                 cols = {r[1] for r in conn.execute(text("PRAGMA table_info(executions)")).fetchall()}
                 if "review_status" not in cols:
@@ -114,6 +132,7 @@ app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(stream.router)
 app.include_router(workflows.router)
+app.include_router(marine.router)
 app.include_router(dashboard.router)
 app.include_router(executions.router)
 app.include_router(alerts.router)

@@ -1,4 +1,6 @@
-import React, { createContext, useContext } from 'react';
+import React, { createContext, useContext, useState } from 'react';
+
+export type RoleView = 'Admin' | 'Priya' | 'Rahul' | 'Anita';
 
 export interface OperatorUser {
   id: number;
@@ -7,31 +9,45 @@ export interface OperatorUser {
   role: 'admin' | 'user';
 }
 
-const DEFAULT_OPERATOR: OperatorUser = {
-  id: 1,
-  name: 'Fleet Operator',
-  email: 'operator@agenticfoundry.org',
-  role: 'admin',
-};
-
 interface AuthContextValue {
   user: OperatorUser;
+  roleView: RoleView;
+  setRoleView: (r: RoleView) => void;
+  isAdmin: boolean;
   loading: boolean;
 }
 
-const AuthContext = createContext<AuthContextValue>({
-  user: DEFAULT_OPERATOR,
-  loading: false,
-});
+const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [roleView, setRoleViewState] = useState<RoleView>(() => {
+    const saved = localStorage.getItem('af_role_view');
+    if (saved === 'Priya' || saved === 'Rahul' || saved === 'Anita') return saved;
+    return 'Admin';
+  });
+
+  const setRoleView = (r: RoleView) => {
+    setRoleViewState(r);
+    localStorage.setItem('af_role_view', r);
+  };
+
+  const isAdmin = roleView === 'Admin';
+  const user: OperatorUser = {
+    id: 1,
+    name: roleView === 'Admin' ? 'Admin' : roleView,
+    email: roleView === 'Admin' ? 'admin@example.com' : `${roleView.toLowerCase()}@agenticfoundry.org`,
+    role: isAdmin ? 'admin' : 'user',
+  };
+
   return (
-    <AuthContext.Provider value={{ user: DEFAULT_OPERATOR, loading: false }}>
+    <AuthContext.Provider value={{ user, roleView, setRoleView, isAdmin, loading: false }}>
       {children}
     </AuthContext.Provider>
   );
 }
 
 export function useAuth(): AuthContextValue {
-  return useContext(AuthContext);
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
 }

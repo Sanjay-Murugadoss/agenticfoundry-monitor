@@ -160,4 +160,63 @@ class AppSetting(Base):
     last_sync_status = Column(String(30), nullable=True)
     last_sync_error = Column(Text, nullable=True)
     sync_history_json = Column(Text, nullable=True, default="[]")
+    orchestrator_mode = Column(String(30), nullable=False, default="native_render")  # native_render | n8n_later
+    ticketing_target = Column(String(60), nullable=False, default="Built-in Marine Desk")
+    storage_source = Column(String(60), nullable=False, default="Upload / Local")
+    scheduler_enabled = Column(Boolean, nullable=False, default=True)
+    scheduler_interval_min = Column(Integer, nullable=False, default=15)
+    last_scheduler_run_at = Column(DateTime(timezone=True), nullable=True)
+    next_scheduler_run_at = Column(DateTime(timezone=True), nullable=True)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class SparePart(Base):
+    __tablename__ = "spare_parts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    execution_id = Column(String(100), ForeignKey("executions.id", ondelete="CASCADE"), index=True, nullable=True)
+    vessel_name = Column(String(160), nullable=False, default="MV Pacific Horizon")
+    part_number = Column(String(100), index=True, nullable=False)
+    part_name = Column(String(255), nullable=False)
+    equipment_system = Column(String(180), index=True, nullable=False)
+    quantity_required = Column(Integer, nullable=False, default=1)
+    criticality = Column(String(20), nullable=False, default="STANDARD")  # CRITICAL | HIGH | STANDARD
+    manual_page = Column(Integer, nullable=False, default=1)
+    confidence = Column(Float, nullable=False, default=0.92)
+    review_status = Column(String(30), nullable=False, default="approved")  # approved | pending | rejected
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class MaintenanceJob(Base):
+    __tablename__ = "maintenance_jobs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    execution_id = Column(String(100), ForeignKey("executions.id", ondelete="CASCADE"), index=True, nullable=True)
+    vessel_name = Column(String(160), nullable=False, default="MV Pacific Horizon")
+    job_code = Column(String(80), index=True, nullable=False)
+    job_title = Column(String(255), nullable=False)
+    equipment_system = Column(String(180), index=True, nullable=False)
+    frequency = Column(String(40), index=True, nullable=False, default="Monthly")
+    estimated_hours = Column(Float, nullable=False, default=2.0)
+    assigned_engineer = Column(String(80), index=True, nullable=False, default="Priya")
+    ticketing_target = Column(String(60), nullable=False, default="Built-in Marine Desk")
+    ticket_id = Column(String(80), nullable=True)
+    status = Column(String(40), index=True, nullable=False, default="Scheduled")  # Scheduled | Ticket Dispatched | In Progress | Completed
+    manual_page = Column(Integer, nullable=False, default=1)
+    confidence = Column(Float, nullable=False, default=0.91)
+    review_status = Column(String(30), nullable=False, default="approved")
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class KnowledgeChunk(Base):
+    __tablename__ = "knowledge_chunks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    execution_id = Column(String(100), ForeignKey("executions.id", ondelete="CASCADE"), index=True, nullable=True)
+    vessel_name = Column(String(160), index=True, nullable=False)
+    manual_name = Column(String(255), nullable=False)
+    page_number = Column(Integer, nullable=False, default=1)
+    equipment_system = Column(String(180), nullable=False, default="EQUIPMENT/GENERAL")
+    content = Column(Text, nullable=False)
+    keywords = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)

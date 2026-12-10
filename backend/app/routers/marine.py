@@ -1,0 +1,306 @@
+import csv
+import io
+import re
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.db import get_db
+from app.models import KnowledgeChunk, MaintenanceJob, SparePart, User
+from app.security import get_current_user
+from app.services.pipeline_engine import MARINE_PRESETS, run_marine_pipeline
+from app.services.scheduler_service import trigger_scheduled_cycle
+from app.services.sync_service import get_app_setting
+
+router = APIRouter(tags=["marine"])
+
+
+class PipelineRunBody(BaseModel):
+    preset: Optional[str] = None
+    workflow_id: Optional[str] = None
+    vessel_name: str = "MV Pacific Horizon"
+    manual_name: str = "Marine Manual"
+    text: Optional[str] = None
+    ticketing_target: Optional[str] = None
+
+
+class MaintenanceUpdateBody(BaseModel):
+    status: Optional[str] = None
+    assigned_engineer: Optional[str] = None
+
+
+class KnowledgeChatBody(BaseModel):
+    question: str
+    vessel_name: Optional[str] = None
+
+
+class SchedulerConfigBody(BaseModel):
+    enabled: Optional[bool] = None
+    interval_min: Optional[int] = None
+
+
+@router.post("/api/pipeline/upload")
+async def upload_manual(
+    file: UploadFile = File(...),
+    vessel_name: str = Form(default="MV Pacific Horizon"),
+    workflow_id: str = Form(default="wf-cargo-pump"),
+    ticketing_target: str = Form(default="Built-in Marine Desk"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+    return await run_marine_pipeline(
+        db,
+        filename=file.filename or "uploaded_manual.pdf",
+        raw_bytes=raw,
+        vessel_name=vessel_name,
+        workflow_id=workflow_id or None,
+        source_mode="upload",
+        ticketing_target=ticketing_target,
+        triggered_by=current_user,
+    )
+
+
+@router.post("/api/pipeline/run")
+async def run_pipeline_preset(
+    body: PipelineRunBody,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    preset = MARINE_PRESETS.get(body.preset or "")
+    if preset:
+        return await run_marine_pipeline(
+            db,
+            filename=preset["manual_name"],
+            raw_text=preset["text"],
+            vessel_name=preset["vessel_name"],
+            workflow_id=body.workflow_id or preset["workflow_id"],
+            source_mode="preset",
+            ticketing_target=body.ticketing_target,
+            triggered_by=current_user,
+        )
+    if not body.text:
+        raise HTTPException(status_code=400, detail="Provide either a valid preset or manual text")
+    return await run_marine_pipeline(
+        db,
+        filename=body.manual_name,
+        raw_text=body.text,
+        vessel_name=body.vessel_name,
+        workflow_id=body.workflow_id,
+        source_mode="manual",
+        ticketing_target=body.ticketing_target,
+        triggered_by=current_user,
+    )
+
+
+@router.post("/api/pipeline/call")
+async def external_pipeline_call(
+    payload: dict[str, Any],
+    db: Session = Depends(get_db),
+):
+    text = str(payload.get("text") or payload.get("documentText") or payload.get("message") or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Payload must include 'text', 'documentText', or 'message'")
+    return await run_marine_pipeline(
+        db,
+        filename=str(payload.get("manualName") or "api-call-manual.txt"),
+        raw_text=text,
+        vessel_name=str(payload.get("vesselName") or "MV Pacific Horizon"),
+        workflow_id=payload.get("workflowId"),
+        source_mode="api_call",
+        ticketing_target=payload.get("ticketingTarget"),
+    )
+
+
+@router.get("/api/parts")
+def list_parts(
+    system: Optional[str] = None,
+    criticality: Optional[str] = None,
+    vessel: Optional[str] = None,
+    search: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    q = db.query(SparePart)
+    if system and system != "all":
+        q = q.filter(SparePart.equipment_system == system)
+    if criticality and criticality != "all":
+        q = q.filter(SparePart.criticality == criticality)
+    if vessel and vessel != "all":
+        q = q.filter(SparePart.vessel_name == vessel)
+    if search:
+        like = f"%{search.strip()}%"
+        q = q.filter((SparePart.part_number.ilike(like)) | (SparePart.part_name.ilike(like)))
+    rows = q.order_by(SparePart.created_at.desc()).limit(200).all()
+    return [
+        {
+            "id": p.id,
+            "execution_id": p.execution_id,
+            "vessel_name": p.vessel_name,
+            "part_number": p.part_number,
+            "part_name": p.part_name,
+            "equipment_system": p.equipment_system,
+            "quantity_required": p.quantity_required,
+            "criticality": p.criticality,
+            "manual_page": p.manual_page,
+            "confidence": p.confidence,
+            "review_status": p.review_status,
+        }
+        for p in rows
+    ]
+
+
+@router.get("/api/parts/export.csv")
+def export_parts_csv(db: Session = Depends(get_db)):
+    rows = db.query(SparePart).order_by(SparePart.created_at.desc()).limit(1000).all()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Part Number", "Part Name", "Vessel", "Equipment System", "Qty", "Criticality", "Page", "Confidence", "Review"])
+    for p in rows:
+        w.writerow([p.part_number, p.part_name, p.vessel_name, p.equipment_system, p.quantity_required, p.criticality, p.manual_page, p.confidence, p.review_status])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=marine_spare_parts.csv"},
+    )
+
+
+@router.get("/api/maintenance")
+def list_maintenance(
+    frequency: Optional[str] = None,
+    engineer: Optional[str] = None,
+    status: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    q = db.query(MaintenanceJob)
+    if frequency and frequency != "all":
+        q = q.filter(MaintenanceJob.frequency == frequency)
+    if engineer and engineer != "all":
+        q = q.filter(MaintenanceJob.assigned_engineer == engineer)
+    if status and status != "all":
+        q = q.filter(MaintenanceJob.status == status)
+    rows = q.order_by(MaintenanceJob.created_at.desc()).limit(200).all()
+    return [
+        {
+            "id": j.id,
+            "execution_id": j.execution_id,
+            "vessel_name": j.vessel_name,
+            "job_code": j.job_code,
+            "job_title": j.job_title,
+            "equipment_system": j.equipment_system,
+            "frequency": j.frequency,
+            "estimated_hours": j.estimated_hours,
+            "assigned_engineer": j.assigned_engineer,
+            "ticketing_target": j.ticketing_target,
+            "ticket_id": j.ticket_id,
+            "status": j.status,
+            "manual_page": j.manual_page,
+            "confidence": j.confidence,
+        }
+        for j in rows
+    ]
+
+
+@router.patch("/api/maintenance/{job_id}")
+def update_maintenance(job_id: int, body: MaintenanceUpdateBody, db: Session = Depends(get_db)):
+    j = db.query(MaintenanceJob).filter(MaintenanceJob.id == job_id).first()
+    if not j:
+        raise HTTPException(status_code=404, detail="Maintenance job not found")
+    if body.status:
+        j.status = body.status
+    if body.assigned_engineer:
+        j.assigned_engineer = body.assigned_engineer
+    db.commit()
+    return {"ok": True, "id": j.id, "status": j.status, "assigned_engineer": j.assigned_engineer}
+
+
+@router.get("/api/knowledge/pages")
+def list_knowledge_pages(db: Session = Depends(get_db)):
+    rows = db.query(KnowledgeChunk).order_by(KnowledgeChunk.created_at.desc()).limit(200).all()
+    return [
+        {
+            "id": k.id,
+            "vessel_name": k.vessel_name,
+            "manual_name": k.manual_name,
+            "page_number": k.page_number,
+            "equipment_system": k.equipment_system,
+            "content": k.content,
+        }
+        for k in rows
+    ]
+
+
+@router.post("/api/knowledge/chat")
+def knowledge_chat(body: KnowledgeChatBody, db: Session = Depends(get_db)):
+    terms = [t.lower() for t in re.findall(r"[a-zA-Z0-9\-]{3,}", body.question)]
+    q = db.query(KnowledgeChunk)
+    if body.vessel_name and body.vessel_name != "all":
+        q = q.filter(KnowledgeChunk.vessel_name == body.vessel_name)
+    chunks = q.all()
+
+    scored: list[tuple[int, KnowledgeChunk]] = []
+    for c in chunks:
+        hay = f"{c.vessel_name} {c.manual_name} {c.equipment_system} {c.content} {c.keywords or ''}".lower()
+        score = sum(1 for t in terms if t in hay)
+        if score > 0:
+            scored.append((score, c))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    top = [item[1] for item in scored[:3]]
+    if not top and chunks:
+        top = chunks[:2]
+
+    if not top:
+        return {
+            "answer": "No indexed ship manual pages match yet. Upload a manual in Run & Upload Studio first.",
+            "citations": [],
+        }
+
+    citations = [
+        {
+            "manual_name": c.manual_name,
+            "vessel_name": c.vessel_name,
+            "page_number": c.page_number,
+            "equipment_system": c.equipment_system,
+            "excerpt": c.content[:240],
+        }
+        for c in top
+    ]
+    summary_lines = [f"• [{c.manual_name} · Page {c.page_number}] ({c.vessel_name}): {c.content[:200]}" for c in top]
+    return {
+        "answer": "Based on the indexed ship manuals:\n" + "\n".join(summary_lines),
+        "citations": citations,
+    }
+
+
+@router.get("/api/scheduler")
+def get_scheduler(db: Session = Depends(get_db)):
+    s = get_app_setting(db)
+    return {
+        "enabled": s.scheduler_enabled,
+        "interval_min": s.scheduler_interval_min,
+        "last_run_at": s.last_scheduler_run_at.isoformat() if s.last_scheduler_run_at else None,
+        "next_run_at": s.next_scheduler_run_at.isoformat() if s.next_scheduler_run_at else None,
+    }
+
+
+@router.post("/api/scheduler")
+def update_scheduler(body: SchedulerConfigBody, db: Session = Depends(get_db)):
+    s = get_app_setting(db)
+    if body.enabled is not None:
+        s.scheduler_enabled = body.enabled
+    if body.interval_min is not None:
+        s.scheduler_interval_min = max(1, body.interval_min)
+    db.commit()
+    return {"ok": True, "enabled": s.scheduler_enabled, "interval_min": s.scheduler_interval_min}
+
+
+@router.post("/api/scheduler/trigger-now")
+async def trigger_scheduler_now(db: Session = Depends(get_db)):
+    res = await trigger_scheduled_cycle(db, reason="manual-trigger")
+    return res

@@ -25,14 +25,6 @@ services:
           type: web
           name: agenticfoundry-frontend
           property: host
-      - key: N8N_BASE_URL
-        value: https://sanjayagenticfoundry.app.n8n.cloud
-      - key: N8N_TICKET_WEBHOOK_URL
-        value: https://sanjayagenticfoundry.app.n8n.cloud/webhook/smart-support-ticket
-      - key: N8N_API_KEY
-        value: ""
-      - key: N8N_WEBHOOK_SECRET
-        sync: false
 
   - type: web
     name: agenticfoundry-frontend

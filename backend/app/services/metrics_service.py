@@ -5,7 +5,7 @@ from typing import Any, Optional
 from sqlalchemy.orm import Session
 
 from app.config import is_api_key_configured
-from app.models import Alert, Execution, Workflow
+from app.models import Alert, Execution, MaintenanceJob, SparePart, Workflow
 from app.services.cost_service import get_model_pricing
 from app.services.sync_service import get_app_setting
 
@@ -30,6 +30,7 @@ def compute_dashboard_metrics(
     allowed_workflow_ids: Optional[list[str]],
     workflow_id: Optional[str] = None,
     range_str: str = "7d",
+    engineer_filter: Optional[str] = None,
 ) -> dict[str, Any]:
     range_map = {"24h": 1, "7d": 7, "30d": 30, "90d": 90}
     days = range_map.get(range_str, 7)
@@ -48,6 +49,8 @@ def compute_dashboard_metrics(
             base_q = base_q.filter(Execution.workflow_id.in_(allowed_workflow_ids))
     if workflow_id and workflow_id != "all":
         base_q = base_q.filter(Execution.workflow_id == workflow_id)
+    if engineer_filter and engineer_filter.lower() != "admin":
+        base_q = base_q.filter(Execution.triggered_by_name.ilike(f"%{engineer_filter}%"))
 
     all_execs = base_q.order_by(Execution.started_at.desc()).all()
     cur_execs = [e for e in all_execs if _ensure_utc(e.started_at) and _ensure_utc(e.started_at) >= start_dt]
@@ -185,8 +188,13 @@ def compute_dashboard_metrics(
         for e in all_execs[:8]
     ]
 
+    parts_count = db.query(SparePart).count()
+    open_tickets_count = db.query(MaintenanceJob).filter(MaintenanceJob.status != "Completed").count()
+
     return {
-        "mode": "rest_api" if is_api_key_configured(setting.n8n_api_key) else "webhook_only",
+        "mode": setting.orchestrator_mode if setting.orchestrator_mode == "native_render" else ("rest_api" if is_api_key_configured(setting.n8n_api_key) else "webhook_only"),
+        "partsCount": parts_count,
+        "openTicketsCount": open_tickets_count,
         "kpis": {
             "executions": {"value": cur["count"], "delta": _delta(cur["count"], prev["count"])},
             "avgDurationSec": {"value": cur["avg_s"], "p95": cur["p95_s"], "delta": _delta(cur["avg_s"], prev["avg_s"])},

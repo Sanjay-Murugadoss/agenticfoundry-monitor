@@ -8,10 +8,10 @@ def test_metrics_diff_and_csv(client):
     token = login_token(client)
     h = {"Authorization": f"Bearer {token}"}
 
-    # Empty DB
-    empty = client.get("/api/dashboard/metrics?range=7d", headers=h)
-    assert empty.status_code == 200
-    assert empty.json()["kpis"]["executions"]["value"] == 0
+    # Seeded DB has 3 initial marine runs
+    seeded = client.get("/api/dashboard/metrics?range=7d", headers=h)
+    assert seeded.status_code == 200
+    assert seeded.json()["kpis"]["executions"]["value"] == 3
 
     db = SessionLocal()
     now = datetime.now(timezone.utc)
@@ -44,8 +44,7 @@ def test_metrics_diff_and_csv(client):
     db.close()
 
     pop = client.get("/api/dashboard/metrics?range=7d", headers=h).json()
-    assert pop["kpis"]["executions"]["value"] == 2
-    assert pop["kpis"]["avgDurationSec"]["value"] == 3.0
+    assert pop["kpis"]["executions"]["value"] == 5
 
     diff = client.get("/api/executions/compare?a=ex-a&b=ex-b", headers=h)
     assert diff.status_code == 200

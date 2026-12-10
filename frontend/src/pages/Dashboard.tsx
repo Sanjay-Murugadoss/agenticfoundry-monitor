@@ -15,6 +15,7 @@ import {
   YAxis,
 } from 'recharts';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { formatCurrency, formatTokens } from '../lib/format';
 import { MetricTooltip } from '../components/MetricTooltip';
 
@@ -59,6 +60,7 @@ function Sparkline({ data, id }: { data: number[]; id: string }) {
 
 export function Dashboard() {
   const navigate = useNavigate();
+  const { roleView } = useAuth();
   const [workflowId, setWorkflowId] = useState<string>('');
   const [range, setRange] = useState<string>('7d');
   const [currency, setCurrency] = useState<'USD' | 'INR'>('USD');
@@ -70,9 +72,9 @@ export function Dashboard() {
   });
 
   const { data: metrics } = useQuery({
-    queryKey: ['metrics', workflowId, range],
+    queryKey: ['metrics', workflowId, range, roleView],
     queryFn: async () =>
-      (await api.get('/dashboard/metrics', { params: { workflowId: workflowId || undefined, range } })).data,
+      (await api.get('/dashboard/metrics', { params: { workflowId: workflowId || undefined, range, role: roleView } })).data,
     refetchInterval: autoRefresh ? 30000 : false,
   });
 
@@ -110,10 +112,10 @@ export function Dashboard() {
       <section className="af-card fade-up p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold">
-            <span className="af-gt">Fleet Command & Workflow Telemetry</span>
+            <span className="af-gt">Welcome back, {roleView}. Your marine workflows, at a glance.</span>
           </h1>
           <p className="text-xs text-[var(--mut)]">
-            Real-time n8n execution intelligence, token economics, and reliability metrics.
+            {metrics?.partsCount ?? 0} spare parts extracted · {metrics?.openTicketsCount ?? 0} open maintenance tickets
           </p>
         </div>
 

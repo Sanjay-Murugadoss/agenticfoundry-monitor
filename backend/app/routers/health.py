@@ -24,17 +24,20 @@ async def health_check(db: Session = Depends(get_db)):
         db_ok = False
 
     setting = get_app_setting(db)
-    client = N8NClient(
-        setting.n8n_base_url,
-        setting.n8n_api_key,
-        setting.n8n_webhook_url,
-        setting.n8n_webhook_secret,
-    )
-    h = await client.check_health()
-    if h["reachable"] and h["mode"] == "webhook_only":
-        setting.last_sync_status = "ok"
-        setting.last_sync_error = None
-        db.commit()
+    if setting.orchestrator_mode == "native_render":
+        h = {"reachable": True, "mode": "native_render", "webhookStatus": 200, "message": "PP-OCR + Render Engine Active"}
+    else:
+        client = N8NClient(
+            setting.n8n_base_url,
+            setting.n8n_api_key,
+            setting.n8n_webhook_url,
+            setting.n8n_webhook_secret,
+        )
+        h = await client.check_health()
+        if h["reachable"] and h["mode"] == "webhook_only":
+            setting.last_sync_status = "ok"
+            setting.last_sync_error = None
+            db.commit()
 
     return {
         "status": "ok" if db_ok else "degraded",

@@ -74,3 +74,8 @@ class UpdateSettingsRequest(BaseModel):
     spike_multiplier: Optional[float] = None
     failure_burst_threshold: Optional[int] = None
     alert_webhook_url: Optional[str] = None
+    orchestrator_mode: Optional[str] = None
+    ticketing_target: Optional[str] = None
+    storage_source: Optional[str] = None
+    scheduler_enabled: Optional[bool] = None
+    scheduler_interval_min: Optional[int] = None
