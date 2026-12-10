@@ -6,26 +6,24 @@ from typing import Any
 
 
 def generate_sample_manual_png(vessel_name: str = "MV Pacific Horizon") -> bytes:
-    """Render a crisp 1200x900 scanned marine technical manual sheet as PNG bytes."""
+    """Render a crisp 800x520 scanned marine technical manual sheet as PNG bytes."""
     from PIL import Image, ImageDraw
 
-    img = Image.new("RGB", (1200, 900), color=(248, 250, 252))
+    img = Image.new("RGB", (800, 520), color=(248, 250, 252))
     draw = ImageDraw.Draw(img)
 
-    # Header border
-    draw.rectangle([40, 40, 1160, 860], outline=(15, 41, 74), width=3)
-    draw.line([(40, 140), (1160, 140)], fill=(15, 41, 74), width=2)
+    draw.rectangle([20, 20, 780, 500], outline=(15, 41, 74), width=2)
+    draw.line([(20, 95), (780, 95)], fill=(15, 41, 74), width=2)
 
     lines = [
-        (70, 65, f"AGENTICFOUNDRY MARINE TECHNICAL MANUAL  |  VESSEL: {vessel_name.upper()}"),
-        (70, 100, "SYSTEM: EQUIPMENT/MACHINERY/CARGO PUMP  |  DOC REF: AF-MAR-2026-REV4"),
-        (70, 180, "SECTION 3.1 - PREVENTIVE MAINTENANCE & CRITICAL SPARE PARTS SCHEDULE"),
-        (70, 240, "1. Mechanical Seal Kit  P/N CP-4481-A  Qty 2  CRITICAL  Interval: 4000 Hrs"),
-        (70, 300, "2. Cargo Pump Impeller Wear Ring  P/N CP-4490-B  Qty 1  HIGH  Interval: Monthly"),
-        (70, 360, "3. Ballast UV Quartz Sleeve  P/N BWTS-102-Q  Qty 4  HIGH  Interval: Quarterly"),
-        (70, 420, "4. Suction Strainer Gasket  P/N CP-1104-G  Qty 2  STANDARD  Interval: Weekly"),
-        (70, 500, "INSPECTION NOTES: Verify suction pressure >= 1.2 bar before cargo discharge."),
-        (70, 550, "Log all bearing temperatures and vibration readings in Fleet Maintenance Desk."),
+        (35, 38, f"AGENTICFOUNDRY MARINE MANUAL | VESSEL: {vessel_name.upper()}"),
+        (35, 65, "SYSTEM: EQUIPMENT/MACHINERY/CARGO PUMP | DOC: AF-MAR-2026"),
+        (35, 120, "SECTION 3.1 - PREVENTIVE MAINTENANCE & CRITICAL SPARE PARTS"),
+        (35, 165, "1. Mechanical Seal Kit P/N CP-4481-A Qty 2 CRITICAL 4000 Hrs"),
+        (35, 210, "2. Cargo Pump Impeller Ring P/N CP-4490-B Qty 1 HIGH Monthly"),
+        (35, 255, "3. Ballast UV Quartz Sleeve P/N BWTS-102-Q Qty 4 HIGH Quarterly"),
+        (35, 300, "4. Suction Strainer Gasket P/N CP-1104-G Qty 2 STANDARD Weekly"),
+        (35, 360, "NOTES: Verify suction pressure >= 1.2 bar before discharge."),
     ]
     for x, y, text in lines:
         draw.text((x, y), text, fill=(15, 23, 42))
@@ -64,7 +62,11 @@ class PPOCREngine:
         ocr = self._get_rapid_ocr()
         if ocr is not None:
             try:
-                result, _ = ocr(raw_bytes)
+                from concurrent.futures import ThreadPoolExecutor
+
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    fut = pool.submit(ocr, raw_bytes)
+                    result, _ = fut.result(timeout=15.0)
                 if result:
                     lines = [str(item[1]) for item in result if len(item) >= 2]
                     scores = [float(item[2]) for item in result if len(item) >= 3]
