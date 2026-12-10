@@ -3,6 +3,36 @@ import time
 from typing import Any
 
 
+def generate_sample_manual_png(vessel_name: str = "MV Pacific Horizon") -> bytes:
+    """Render a crisp 1200x900 scanned marine technical manual sheet as PNG bytes."""
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (1200, 900), color=(248, 250, 252))
+    draw = ImageDraw.Draw(img)
+
+    # Header border
+    draw.rectangle([40, 40, 1160, 860], outline=(15, 41, 74), width=3)
+    draw.line([(40, 140), (1160, 140)], fill=(15, 41, 74), width=2)
+
+    lines = [
+        (70, 65, f"AGENTICFOUNDRY MARINE TECHNICAL MANUAL  |  VESSEL: {vessel_name.upper()}"),
+        (70, 100, "SYSTEM: EQUIPMENT/MACHINERY/CARGO PUMP  |  DOC REF: AF-MAR-2026-REV4"),
+        (70, 180, "SECTION 3.1 - PREVENTIVE MAINTENANCE & CRITICAL SPARE PARTS SCHEDULE"),
+        (70, 240, "1. Mechanical Seal Kit  P/N CP-4481-A  Qty 2  CRITICAL  Interval: 4000 Hrs"),
+        (70, 300, "2. Cargo Pump Impeller Wear Ring  P/N CP-4490-B  Qty 1  HIGH  Interval: Monthly"),
+        (70, 360, "3. Ballast UV Quartz Sleeve  P/N BWTS-102-Q  Qty 4  HIGH  Interval: Quarterly"),
+        (70, 420, "4. Suction Strainer Gasket  P/N CP-1104-G  Qty 2  STANDARD  Interval: Weekly"),
+        (70, 500, "INSPECTION NOTES: Verify suction pressure >= 1.2 bar before cargo discharge."),
+        (70, 550, "Log all bearing temperatures and vibration readings in Fleet Maintenance Desk."),
+    ]
+    for x, y, text in lines:
+        draw.text((x, y), text, fill=(15, 23, 42))
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 class PPOCREngine:
     """Lazy-singleton PP-OCR engine using RapidOCR (ONNX) with pypdf/text fallbacks."""
 

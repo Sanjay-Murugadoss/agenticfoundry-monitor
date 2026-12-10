@@ -191,10 +191,27 @@ def compute_dashboard_metrics(
     parts_count = db.query(SparePart).count()
     open_tickets_count = db.query(MaintenanceJob).filter(MaintenanceJob.status != "Completed").count()
 
+    vessel_names = ["MV Pacific Horizon", "MT Ocean Vanguard", "MV Coral Star"]
+    vessels = []
+    for v_name in vessel_names:
+        v_parts = db.query(SparePart).filter(SparePart.vessel_name == v_name).count()
+        v_jobs_total = db.query(MaintenanceJob).filter(MaintenanceJob.vessel_name == v_name).count()
+        v_jobs_open = db.query(MaintenanceJob).filter(MaintenanceJob.vessel_name == v_name, MaintenanceJob.status != "Completed").count()
+        v_pending_rev = db.query(SparePart).filter(SparePart.vessel_name == v_name, SparePart.review_status == "pending").count()
+        readiness = max(65, min(100, 100 - (v_pending_rev * 12) - (v_jobs_open * 3)))
+        vessels.append({
+            "name": v_name,
+            "readinessPct": readiness,
+            "partsCount": v_parts,
+            "openJobsCount": v_jobs_open,
+            "totalJobsCount": v_jobs_total,
+        })
+
     return {
         "mode": setting.orchestrator_mode if setting.orchestrator_mode == "native_render" else ("rest_api" if is_api_key_configured(setting.n8n_api_key) else "webhook_only"),
         "partsCount": parts_count,
         "openTicketsCount": open_tickets_count,
+        "vessels": vessels,
         "kpis": {
             "executions": {"value": cur["count"], "delta": _delta(cur["count"], prev["count"])},
             "avgDurationSec": {"value": cur["avg_s"], "p95": cur["p95_s"], "delta": _delta(cur["avg_s"], prev["avg_s"])},

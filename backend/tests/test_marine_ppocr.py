@@ -61,3 +61,19 @@ def test_preset_run_parts_maintenance_knowledge_and_scheduler(client):
     sched = client.post("/api/scheduler/trigger-now")
     assert sched.status_code == 200
     assert sched.json()["ok"] is True
+
+    # 1-Click Live PP-OCR Demo endpoint
+    demo = client.post("/api/pipeline/demo-ocr", json={"vessel_name": "MV Pacific Horizon"})
+    assert demo.status_code == 200
+    assert demo.json()["ok"] is True
+    assert demo.json()["partsCount"] >= 1
+
+    # Maintenance workload auto-balancer
+    bal = client.post("/api/maintenance/auto-balance")
+    assert bal.status_code == 200
+    assert bal.json()["ok"] is True
+    assert sum(bal.json()["workloads"].values()) >= 1
+
+    # Dashboard metrics includes vessels readiness strip
+    m = client.get("/api/dashboard/metrics?range=7d").json()
+    assert len(m["vessels"]) == 3

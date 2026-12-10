@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Clock, Copy, Play, Upload } from 'lucide-react';
+import { Clock, Copy, Play, Upload, Zap } from 'lucide-react';
 import { api, API_BASE_URL } from '../lib/api';
 
 export function RunWorkflowPage() {
@@ -91,6 +91,41 @@ export function RunWorkflowPage() {
     }
   };
 
+  const runDemoOcr = async () => {
+    setError('');
+    setResult(null);
+    setRunning(true);
+    try {
+      const res = (await api.post('/pipeline/demo-ocr', { vessel_name: vesselName, ticketing_target: ticketingTarget })).data;
+      setResult(res);
+      await invalidateAll();
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || 'Demo OCR failed.');
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const testApiCallNow = async () => {
+    setError('');
+    setResult(null);
+    setRunning(true);
+    try {
+      const res = (
+        await api.post('/pipeline/call', {
+          vesselName,
+          text: 'Replace Seal Kit P/N CP-4481-A (Qty 2, CRITICAL) every 4000 Hrs.',
+        })
+      ).data;
+      setResult(res);
+      await invalidateAll();
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || 'API call failed.');
+    } finally {
+      setRunning(false);
+    }
+  };
+
   const snippets = {
     curl: `curl -X POST "${API_BASE_URL}/pipeline/call" \\\n  -H "Content-Type: application/json" \\\n  -d '{"vesselName":"MV Pacific Horizon","text":"Replace Seal Kit P/N CP-4481-A (Qty 2, CRITICAL) every 4000 Hrs."}'`,
     python: `import httpx\nhttpx.post("${API_BASE_URL}/pipeline/call", json={"vesselName": "MV Pacific Horizon", "text": "Replace Seal Kit P/N CP-4481-A (Qty 2, CRITICAL)"})`,
@@ -171,10 +206,20 @@ export function RunWorkflowPage() {
 
             {error && <div className="text-xs text-[var(--bad)]">{error}</div>}
 
-            <button onClick={handleUploadRun} disabled={running} className="af-btn-pri w-full py-2.5 text-xs flex items-center justify-center gap-2">
-              <Play className="w-3.5 h-3.5" />
-              {running ? '⏳ Running 6-Agent PP-OCR Pipeline…' : '▶ Run PP-OCR Extraction'}
-            </button>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <button onClick={handleUploadRun} disabled={running} className="af-btn-pri flex-1 py-2.5 text-xs flex items-center justify-center gap-2">
+                <Play className="w-3.5 h-3.5" />
+                {running ? '⏳ Running 6-Agent PP-OCR Pipeline…' : '▶ Run PP-OCR Extraction'}
+              </button>
+              <button
+                type="button"
+                onClick={runDemoOcr}
+                disabled={running}
+                className="cosmos-input py-2.5 px-3 text-xs font-semibold text-[var(--teal)] border-[var(--teal)]/50 flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5" /> 1-Click Live Scanned Image OCR Test
+              </button>
+            </div>
           </div>
         )}
 
@@ -248,6 +293,14 @@ export function RunWorkflowPage() {
                   <Copy className="w-3 h-3" />
                 </button>
               </div>
+              <button
+                type="button"
+                disabled={running}
+                onClick={testApiCallNow}
+                className="cosmos-input text-xs font-semibold w-full cursor-pointer hover:border-[var(--brand)]"
+              >
+                ▶ Test API Call Now
+              </button>
             </div>
           </div>
         )}

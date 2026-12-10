@@ -9,9 +9,10 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import KnowledgeChunk, MaintenanceJob, SparePart, User
+from app.models import ActivityLog, KnowledgeChunk, MaintenanceJob, SparePart, User
 from app.security import get_current_user
 from app.services.pipeline_engine import MARINE_PRESETS, run_marine_pipeline
+from app.services.ppocr_service import generate_sample_manual_png
 from app.services.scheduler_service import trigger_scheduled_cycle
 from app.services.sync_service import get_app_setting
 
@@ -100,6 +101,29 @@ async def run_pipeline_preset(
         vessel_name=body.vessel_name,
         workflow_id=body.workflow_id,
         source_mode="manual",
+        ticketing_target=body.ticketing_target,
+        triggered_by=current_user,
+    )
+
+
+class DemoOcrBody(BaseModel):
+    vessel_name: str = "MV Pacific Horizon"
+    ticketing_target: str = "Built-in Marine Desk"
+
+
+@router.post("/api/pipeline/demo-ocr")
+async def run_demo_ocr(
+    body: DemoOcrBody = DemoOcrBody(),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    png_bytes = generate_sample_manual_png(body.vessel_name)
+    return await run_marine_pipeline(
+        db,
+        filename=f"{body.vessel_name.replace(' ', '_')}_Scanned_Manual.png",
+        raw_bytes=png_bytes,
+        vessel_name=body.vessel_name,
+        source_mode="demo_ocr",
         ticketing_target=body.ticketing_target,
         triggered_by=current_user,
     )
@@ -228,6 +252,32 @@ def list_maintenance(
         }
         for j in rows
     ]
+
+
+@router.post("/api/maintenance/auto-balance")
+def auto_balance_maintenance(db: Session = Depends(get_db)):
+    engineers = ["Priya", "Rahul", "Anita"]
+    open_jobs = (
+        db.query(MaintenanceJob)
+        .filter(MaintenanceJob.status != "Completed")
+        .order_by(MaintenanceJob.id.asc())
+        .all()
+    )
+    for idx, job in enumerate(open_jobs):
+        job.assigned_engineer = engineers[idx % len(engineers)]
+    db.add(
+        ActivityLog(
+            user_id=1,
+            user_name="Fleet Operator",
+            user_email="operator@agenticfoundry.org",
+            event_type="workload_rebalance",
+            details=f"Auto-balanced {len(open_jobs)} open maintenance jobs across Priya, Rahul, Anita",
+            ip_address="127.0.0.1",
+        )
+    )
+    db.commit()
+    counts = {e: sum(1 for j in open_jobs if j.assigned_engineer == e) for e in engineers}
+    return {"ok": True, "rebalanced": len(open_jobs), "workloads": counts}
 
 
 @router.patch("/api/maintenance/{job_id}")

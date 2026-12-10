@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Anchor, Zap } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -60,11 +61,26 @@ function Sparkline({ data, id }: { data: number[]; id: string }) {
 
 export function Dashboard() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const { roleView } = useAuth();
   const [workflowId, setWorkflowId] = useState<string>('');
   const [range, setRange] = useState<string>('7d');
   const [currency, setCurrency] = useState<'USD' | 'INR'>('USD');
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
+  const [demoRunning, setDemoRunning] = useState(false);
+  const [demoExecId, setDemoExecId] = useState<string | null>(null);
+
+  const runLiveOcrDemo = async () => {
+    setDemoRunning(true);
+    setDemoExecId(null);
+    try {
+      const res = (await api.post('/pipeline/demo-ocr', { vessel_name: 'MV Pacific Horizon' })).data;
+      setDemoExecId(res.executionId);
+      await qc.invalidateQueries();
+    } finally {
+      setDemoRunning(false);
+    }
+  };
 
   const { data: workflows = [] } = useQuery({
     queryKey: ['workflows'],
@@ -162,14 +178,34 @@ export function Dashboard() {
             ⟳ Auto 30s
           </button>
 
+          <button
+            onClick={runLiveOcrDemo}
+            disabled={demoRunning}
+            className="cosmos-input text-xs font-semibold cursor-pointer border-[var(--teal)]/60 text-[var(--teal)] flex items-center gap-1"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span>{demoRunning ? 'Running OCR…' : '1-Click Live PP-OCR Demo'}</span>
+          </button>
+
           <button onClick={() => navigate('/run')} className="af-btn-pri px-4 py-2 text-xs">
-            ▶ Run workflow
+            ▶ Run & Upload
           </button>
         </div>
       </section>
 
-      {/* 5-Column Primary KPI Strip */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      {demoExecId && (
+        <div className="af-card p-3 flex items-center justify-between text-xs border-[var(--ok)]/40 bg-[var(--ok)]/10">
+          <span className="text-[var(--ok)] font-semibold">
+            ✔ Live PP-OCRv4 extracted parts & maintenance jobs from scanned PNG manual!
+          </span>
+          <Link to={`/executions/${demoExecId}`} className="font-bold text-[var(--brand)] no-underline">
+            Inspect Execution #{demoExecId} ›
+          </Link>
+        </div>
+      )}
+
+      {/* 6-Card Animated KPI Strip */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
         <div className="af-card af-card-hover fade-up p-4">
           <div className="text-xs text-[var(--mut)] font-semibold">Executions</div>
           <div className="flex items-baseline justify-between mt-1">
@@ -230,7 +266,43 @@ export function Dashboard() {
           </div>
           <div className="text-[11px] text-[var(--mut)] mt-2 truncate">Two-Tier: {kpis.estCostUsd.model}</div>
         </div>
+
+        <div className="af-card af-card-hover fade-up p-4">
+          <div className="text-xs text-[var(--mut)] font-semibold">Parts & Tickets</div>
+          <div className="flex items-baseline justify-between mt-1">
+            <span className="text-2xl font-bold tabular-nums">{metrics?.partsCount ?? 0}</span>
+            <Link to="/marine" className="text-xs font-semibold text-[var(--brand)] no-underline">
+              {metrics?.openTicketsCount ?? 0} open
+            </Link>
+          </div>
+          <div className="text-[11px] text-[var(--mut)] mt-3">Extracted spares & PM jobs</div>
+        </div>
       </section>
+
+      {/* Fleet Vessel Readiness Strip */}
+      {metrics?.vessels?.length > 0 && (
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {metrics.vessels.map((v: any) => (
+            <div key={v.name} className="af-card p-4 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold flex items-center gap-1.5">
+                  <Anchor className="w-3.5 h-3.5 text-[var(--brand)]" />
+                  <span>{v.name}</span>
+                </div>
+                <div className="text-[11px] text-[var(--mut)] mt-1 font-mono">
+                  {v.partsCount} parts · {v.openJobsCount} open jobs
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-lg font-bold tabular-nums text-[var(--ok)]">{v.readinessPct}%</div>
+                <Link to="/marine" className="text-[11px] text-[var(--brand)] font-semibold no-underline">
+                  Filter Fleet ›
+                </Link>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
 
       {/* 2x2 Interactive Charts Bento */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">

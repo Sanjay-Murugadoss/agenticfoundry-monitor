@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Download, Send } from 'lucide-react';
+import { CheckCircle2, Download, Scale, Send } from 'lucide-react';
 import { api, API_BASE_URL } from '../lib/api';
 
 export function MarinePartsPage() {
@@ -57,6 +57,16 @@ export function MarinePartsPage() {
     await qc.invalidateQueries({ queryKey: ['maintenance'] });
     await qc.invalidateQueries({ queryKey: ['metrics'] });
   };
+
+  const autoBalance = async () => {
+    await api.post('/maintenance/auto-balance');
+    await qc.invalidateQueries({ queryKey: ['maintenance'] });
+  };
+
+  const workloadCounts = ['Priya', 'Rahul', 'Anita'].map((eng) => ({
+    name: eng,
+    open: jobs.filter((j: any) => j.assigned_engineer === eng && j.status !== 'Completed').length,
+  }));
 
   return (
     <div className="space-y-4">
@@ -158,7 +168,19 @@ export function MarinePartsPage() {
       )}
 
       {subTab === 'maintenance' && (
-        <div className="af-card p-4 space-y-3">
+        <div className="af-card p-4 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-center">
+            {workloadCounts.map((w) => (
+              <div key={w.name} className="p-3 rounded-xl bg-[var(--card2)] border border-[var(--bd)] flex items-center justify-between">
+                <span className="text-xs font-semibold">{w.name}</span>
+                <span className="text-sm font-bold font-mono text-[var(--brand)]">{w.open} open</span>
+              </div>
+            ))}
+            <button onClick={autoBalance} className="af-btn-pri py-2.5 px-3 text-xs flex items-center justify-center gap-1.5">
+              <Scale className="w-3.5 h-3.5" /> Auto-Balance Workload
+            </button>
+          </div>
+
           <div className="flex flex-wrap gap-2">
             <select value={frequency} onChange={(e) => setFrequency(e.target.value)} className="cosmos-input text-xs">
               <option value="all">All frequencies</option>
