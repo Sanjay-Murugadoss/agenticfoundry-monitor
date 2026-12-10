@@ -17,6 +17,7 @@ from app.routers import (
     dashboard,
     executions,
     health,
+    integrations,
     marine,
     settings as settings_router,
     stream,
@@ -133,6 +134,7 @@ app.include_router(auth.router)
 app.include_router(stream.router)
 app.include_router(workflows.router)
 app.include_router(marine.router)
+app.include_router(integrations.router)
 app.include_router(dashboard.router)
 app.include_router(executions.router)
 app.include_router(alerts.router)

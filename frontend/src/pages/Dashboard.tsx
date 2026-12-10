@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, Anchor, CheckCircle2, Clock, DollarSign, Upload, Zap } from 'lucide-react';
+import { Activity, Anchor, CheckCircle2, Clock, DollarSign, FileText, ShieldAlert, Upload, Wrench, Zap } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -14,6 +14,7 @@ import {
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { formatCurrency } from '../lib/format';
+import { MetricCard } from '../components/MetricCard';
 import { MetricTooltip } from '../components/MetricTooltip';
 
 function useCountUp(target: number, duration = 700) {
@@ -226,6 +227,42 @@ export function Dashboard() {
         </div>
       </section>
 
+      {/* Secondary Marine & Document Intelligence Strip */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <MetricCard
+          label="Documents Processed"
+          value={metrics?.totalDocuments ?? 0}
+          sublabel={`${metrics?.totalPages ?? 0} total pages indexed`}
+          icon={<FileText className="w-3.5 h-3.5" />}
+          tooltip="Total ship manuals and engineering sheets processed through the 6-Agent pipeline."
+          onClick={() => navigate('/executions')}
+        />
+        <MetricCard
+          label="Spare Parts Extracted"
+          value={metrics?.partsCount ?? 0}
+          sublabel="Structured P/N & criticality"
+          icon={<Anchor className="w-3.5 h-3.5" />}
+          accentColor="var(--teal)"
+          onClick={() => navigate('/marine')}
+        />
+        <MetricCard
+          label="Maintenance Jobs"
+          value={metrics?.jobsCount ?? 0}
+          sublabel={`${metrics?.openTicketsCount ?? 0} open tickets`}
+          icon={<Wrench className="w-3.5 h-3.5" />}
+          accentColor="var(--indigo)"
+          onClick={() => navigate('/marine')}
+        />
+        <MetricCard
+          label="Pending Reviews"
+          value={metrics?.reviewQueueCount ?? 0}
+          sublabel="Quality fallout gate"
+          icon={<ShieldAlert className="w-3.5 h-3.5" />}
+          accentColor="var(--warn)"
+          onClick={() => navigate('/review')}
+        />
+      </section>
+
       {/* Vessel Readiness Bento Cards */}
       {metrics?.vessels?.length > 0 && (
         <section className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
@@ -240,6 +277,11 @@ export function Dashboard() {
                   View ›
                 </Link>
               </div>
+              {(v.imoNumber || v.flagState) && (
+                <div className="text-[11px] font-mono text-[var(--mut)]">
+                  {[v.imoNumber, v.vesselType, v.flagState].filter(Boolean).join(' · ')}
+                </div>
+              )}
               <div className="text-xl font-bold tabular-nums text-[var(--ok)]">
                 {v.readinessPct}% Ready
               </div>

@@ -7,11 +7,13 @@ from app.config import get_settings
 from app.models import (
     AppSetting,
     Execution,
+    IntegrationConfig,
     KnowledgeChunk,
     MaintenanceJob,
     ModelPricing,
     SparePart,
     User,
+    Vessel,
     Workflow,
     WorkflowAccess,
 )
@@ -280,3 +282,48 @@ def ensure_seeded(db: Session) -> None:
                 )
             )
         db.commit()
+
+    seed_vessels = [
+        ("MV Pacific Horizon", "IMO 9842107", "Bulk Carrier", "Marshall Islands", "Pacific Fleet", "wf-cargo-pump", 94.2),
+        ("MT Ocean Vanguard", "IMO 9765432", "Product Tanker", "Singapore", "Tanker Fleet", "wf-main-engine", 91.8),
+        ("MV Coral Star", "IMO 9910456", "Container Feeder", "Panama", "Pacific Fleet", "wf-inert-gas", 96.5),
+    ]
+    for v_name, imo, v_type, flag, fleet, wf_id, score in seed_vessels:
+        if not db.query(Vessel).filter(Vessel.name == v_name).first():
+            db.add(
+                Vessel(
+                    name=v_name,
+                    imo_number=imo,
+                    vessel_type=v_type,
+                    flag_state=flag,
+                    fleet_group=fleet,
+                    workflow_id=wf_id,
+                    readiness_score=score,
+                    status="active",
+                )
+            )
+
+    mistral_key = bool((os.getenv("MISTRAL_API_KEY") or "").strip())
+    rapidocr_enabled = os.getenv("ENABLE_RAPIDOCR", "false").lower() in ("1", "true", "yes")
+    seed_integrations = [
+        ("native_pdf", "Native Digital PDF & Office Parser", "ocr", True, "active", None, "pypdf + python-docx + openpyxl (low-RAM)"),
+        ("rapidocr", "RapidOCR PP-OCRv4 (ONNX)", "ocr", rapidocr_enabled, "active" if rapidocr_enabled else "standby", None, "Set ENABLE_RAPIDOCR=true on >=1GB RAM instances"),
+        ("mistral_ocr", "Mistral OCR Cloud", "ocr", mistral_key, "active" if mistral_key else "not_configured", "https://api.mistral.ai/v1/ocr", "Configured via MISTRAL_API_KEY" if mistral_key else "Set MISTRAL_API_KEY to enable cloud OCR"),
+        ("n8n_orchestrator", "n8n Cloud / Self-Hosted Webhook", "orchestrator", False, "standby", cfg.N8N_TICKET_WEBHOOK_URL, "Optional external workflow hookup"),
+        ("marine_desk", "Built-in Marine Maintenance Desk", "ticketing", True, "active", None, "Native ticket dispatch & workload balancing"),
+    ]
+    for key, name, cat, enabled, status, url, summary in seed_integrations:
+        if not db.query(IntegrationConfig).filter(IntegrationConfig.key == key).first():
+            db.add(
+                IntegrationConfig(
+                    key=key,
+                    name=name,
+                    category=cat,
+                    enabled=enabled,
+                    status=status,
+                    endpoint_url=url,
+                    config_summary=summary,
+                    last_checked_at=datetime.now(timezone.utc),
+                )
+            )
+    db.commit()

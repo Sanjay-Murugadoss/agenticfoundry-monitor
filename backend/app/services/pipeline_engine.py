@@ -7,9 +7,22 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from sqlalchemy.orm import Session
 
-from app.models import Execution, KnowledgeChunk, MaintenanceJob, SparePart, User, Workflow
+from app.models import (
+    DocumentRecord,
+    Execution,
+    ExtractedFieldRecord,
+    KnowledgeChunk,
+    MaintenanceJob,
+    OCRJob,
+    SparePart,
+    UsageCostRecord,
+    User,
+    Workflow,
+)
 from app.services.anomaly_service import evaluate_anomalies
 from app.services.event_bus import event_bus
+from app.services.ocr.document_router import detect_document_format, route_and_extract
+from app.services.ocr.quality_evaluator import classify_quality_gate, evaluate_extraction_field
 from app.services.ppocr_service import PPOCREngine
 from app.services.sync_service import get_app_setting
 
@@ -221,19 +234,71 @@ async def run_marine_pipeline(
     t_start = time.perf_counter()
     now = datetime.now(timezone.utc)
     ex_id = execution_id or f"mar-{uuid.uuid4().hex[:8]}"
+    job_id = f"job-{uuid.uuid4().hex[:8]}"
+    doc_id = f"doc-{uuid.uuid4().hex[:8]}"
+    doc_fmt = detect_document_format(filename)
+
+    ocr_job = OCRJob(
+        id=job_id,
+        execution_id=ex_id,
+        document_id=doc_id,
+        filename=filename,
+        vessel_name=vessel_name,
+        provider_name="auto",
+        status="processing",
+        progress_pct=15,
+        pages_processed=0,
+        total_pages=1,
+    )
+    db.add(ocr_job)
+    db.flush()
 
     # Agent 1: Ingestion
     t1 = time.perf_counter()
     a1_ms = max(5, int((time.perf_counter() - t1) * 1000))
 
-    # Agent 2: PP-OCR (run in threadpool so large PDFs never block FastAPI event loop)
-    if file_path:
-        ocr_res = await asyncio.to_thread(PPOCREngine.get_instance().extract_document_path, filename, file_path)
-    else:
-        content_bytes = raw_bytes if raw_bytes is not None else (raw_text or "").encode("utf-8")
+    # Agent 2: Document Router + PP-OCR (run in threadpool so large PDFs never block FastAPI event loop)
+    if raw_text is not None and raw_bytes is None and file_path is None:
+        content_bytes = raw_text.encode("utf-8")
         ocr_res = await asyncio.to_thread(PPOCREngine.get_instance().extract_document, filename, content_bytes)
+        ocr_provider_used = ocr_res.get("engine", "native-text-parser")
+        ocr_model_ver = "native-v1"
+    else:
+        routed = await asyncio.to_thread(
+            route_and_extract,
+            filename=filename,
+            raw_bytes=raw_bytes,
+            file_path=file_path,
+        )
+        routed_pages = [
+            {
+                "pageNumber": p["page"],
+                "text": p["text"],
+                "confidence": p["confidence"],
+                "boxCount": p.get("box_count", 0),
+                "engine": p.get("engine", routed["engine"]),
+                "modelVersion": p.get("model_version", "native-v1"),
+            }
+            for p in routed["pages"]
+        ]
+        ocr_res = {
+            "engine": routed["engine"],
+            "pageCount": routed["total_pages"],
+            "avgConfidence": routed["avg_confidence"],
+            "totalInferenceMs": routed["ocr_ms"],
+            "pages": routed_pages,
+            "fullText": "\n\n".join(p["text"] for p in routed_pages if p.get("text")),
+        }
+        ocr_provider_used = routed["engine"]
+        ocr_model_ver = routed_pages[0].get("modelVersion", "native-v1") if routed_pages else "native-v1"
+
     a2_ms = max(8, ocr_res["totalInferenceMs"])
     pages = ocr_res["pages"]
+    ocr_job.status = "completed"
+    ocr_job.progress_pct = 100
+    ocr_job.pages_processed = len(pages)
+    ocr_job.total_pages = max(1, len(pages))
+    ocr_job.provider_name = ocr_provider_used[:60]
 
     # Agent 3: Extraction (Two-Tier GPT-6 Luna 90% + GPT-6 Sol 10%)
     t3 = time.perf_counter()
@@ -250,8 +315,13 @@ async def run_marine_pipeline(
     est_cost = round(luna_cost + sol_cost, 6)
     a3_ms = max(15, int((time.perf_counter() - t3) * 1000) + 25)
 
-    # Agent 4: Quality Gate
-    needs_review = any(p["review_status"] == "pending" for p in parts_data) or ocr_res["avgConfidence"] < 0.82
+    # Agent 4: Quality Gate (3-way: VERIFIED | NEEDS_REVIEW | REJECTED)
+    gate_status = classify_quality_gate(
+        confidence=ocr_res["avgConfidence"],
+        has_required_fields=bool(parts_data or jobs_data),
+        text_length=len(ocr_res["fullText"]),
+    )
+    needs_review = gate_status != "VERIFIED" or any(p["review_status"] == "pending" for p in parts_data)
     a4_ms = 6
 
     # Agent 5: Ticketing & Maintenance Scheduler
@@ -342,8 +412,61 @@ async def run_marine_pipeline(
 
     for p in parts_data:
         db.add(SparePart(execution_id=ex_id, **p))
+        field_meta = evaluate_extraction_field(
+            field_name="part_number",
+            field_value=p["part_number"],
+            normalized_value=f"{p['part_number']} | {p['part_name']}",
+            confidence=p["confidence"],
+            ocr_provider=ocr_provider_used[:60],
+            ocr_model_version=ocr_model_ver[:60],
+            has_required_fields=bool(p["part_number"]),
+        )
+        db.add(ExtractedFieldRecord(execution_id=ex_id, entity_type="spare_part", **field_meta))
     for j in jobs_data:
         db.add(MaintenanceJob(execution_id=ex_id, **j))
+        field_meta = evaluate_extraction_field(
+            field_name="job_code",
+            field_value=j["job_code"],
+            normalized_value=f"{j['job_code']} | {j['job_title']}",
+            confidence=j["confidence"],
+            ocr_provider=ocr_provider_used[:60],
+            ocr_model_version=ocr_model_ver[:60],
+            has_required_fields=bool(j["job_code"]),
+        )
+        db.add(ExtractedFieldRecord(execution_id=ex_id, entity_type="maintenance_job", **field_meta))
+
+    size_bytes = len(raw_bytes) if raw_bytes is not None else len((raw_text or "").encode("utf-8"))
+    db.add(
+        DocumentRecord(
+            id=doc_id,
+            execution_id=ex_id,
+            vessel_name=vessel_name,
+            filename=filename[:255],
+            doc_format=doc_fmt,
+            source_connector=source_mode,
+            size_bytes=size_bytes,
+            page_count=ocr_res["pageCount"],
+            ocr_provider=ocr_provider_used[:60],
+            ocr_model_version=ocr_model_ver[:60],
+            avg_confidence=ocr_res["avgConfidence"],
+            verification_status=gate_status,
+        )
+    )
+    baseline_cost = round((prompt_tokens / 1_000_000) * 2.50 + (completion_tokens / 1_000_000) * 10.00, 6)
+    db.add(
+        UsageCostRecord(
+            execution_id=ex_id,
+            vessel_name=vessel_name,
+            model_name="gpt-6-luna (90%) / gpt-6-sol (10%)",
+            ocr_provider=ocr_provider_used[:60],
+            pages_processed=ocr_res["pageCount"],
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            llm_cost_usd=est_cost,
+            baseline_cost_usd=baseline_cost,
+            savings_usd=round(max(0.0, baseline_cost - est_cost), 6),
+        )
+    )
 
     setting.last_sync_at = now
     setting.last_sync_status = "ok"

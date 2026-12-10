@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
+import { Download, Plug } from 'lucide-react';
 import { api } from '../lib/api';
+import { IntegrationStatusCard } from '../components/IntegrationStatusCard';
+import { StatusBadge } from '../components/StatusBadge';
 
 export function SettingsPage() {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<'connection' | 'models' | 'diagnostics'>('connection');
+  const [tab, setTab] = useState<'connection' | 'models' | 'integrations' | 'diagnostics'>('connection');
   const [form, setForm] = useState<any>({});
   const [statusMsg, setStatusMsg] = useState('');
 
@@ -31,6 +33,17 @@ export function SettingsPage() {
     queryFn: async () => (await api.get('/activity')).data,
     enabled: tab === 'diagnostics',
   });
+
+  const { data: integrationsData } = useQuery({
+    queryKey: ['integrations'],
+    queryFn: async () => (await api.get('/integrations')).data,
+    enabled: tab === 'integrations',
+  });
+
+  const toggleIntegration = async (key: string, nextEnabled: boolean) => {
+    await api.patch(`/integrations/${key}`, { enabled: nextEnabled });
+    await qc.invalidateQueries({ queryKey: ['integrations'] });
+  };
 
   useEffect(() => {
     if (settings) {
@@ -83,14 +96,20 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-2">
-        {(['connection', 'models', 'diagnostics'] as const).map((t) => (
+      <div className="flex flex-wrap gap-2">
+        {(['connection', 'models', 'integrations', 'diagnostics'] as const).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
             className={`cosmos-input text-xs font-semibold cursor-pointer ${tab === t ? 'border-[var(--brand)] text-[var(--brand)]' : ''}`}
           >
-            {t === 'connection' ? 'n8n & General' : t === 'models' ? 'Model Pricing & Budgets' : 'System Diagnostics'}
+            {t === 'connection'
+              ? 'n8n & General'
+              : t === 'models'
+              ? 'Model Pricing & Budgets'
+              : t === 'integrations'
+              ? 'Integrations & OCR'
+              : 'System Diagnostics'}
           </button>
         ))}
       </div>
@@ -179,6 +198,35 @@ export function SettingsPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {tab === 'integrations' && (
+        <div className="space-y-4">
+          <div className="af-card p-5 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-[var(--tx)]">
+              <Plug className="w-4 h-4 text-[var(--brand)]" />
+              <span>OCR Provider Registry</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {(integrationsData?.ocrProviders || []).map((p: any) => (
+                <div key={p.id || p.name} className="rounded-xl border border-[var(--bd)] bg-[var(--card2)] p-3.5 flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-[var(--tx)]">{p.id || p.name}</div>
+                    <div className="text-[11px] font-mono text-[var(--mut)] mt-0.5">{p.modelVersion || p.model_version}</div>
+                    <div className="text-[11px] text-[var(--mut)] mt-1">{p.statusMessage || p.reason}</div>
+                  </div>
+                  <StatusBadge status={p.available ? 'active' : 'standby'} label={p.available ? 'Available' : 'Standby'} />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {(integrationsData?.items || []).map((item: any) => (
+              <IntegrationStatusCard key={item.key} item={item} onToggle={toggleIntegration} />
+            ))}
+          </div>
         </div>
       )}
 

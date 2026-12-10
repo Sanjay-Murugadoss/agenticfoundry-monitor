@@ -5,7 +5,17 @@ from typing import Any, Optional
 from sqlalchemy.orm import Session
 
 from app.config import is_api_key_configured
-from app.models import Alert, Execution, MaintenanceJob, SparePart, Workflow
+from app.models import (
+    Alert,
+    DocumentRecord,
+    Execution,
+    KnowledgeChunk,
+    MaintenanceJob,
+    SparePart,
+    UsageCostRecord,
+    Vessel,
+    Workflow,
+)
 from app.services.cost_service import get_model_pricing
 from app.services.sync_service import get_app_setting
 
@@ -189,9 +199,18 @@ def compute_dashboard_metrics(
     ]
 
     parts_count = db.query(SparePart).count()
+    jobs_count = db.query(MaintenanceJob).count()
     open_tickets_count = db.query(MaintenanceJob).filter(MaintenanceJob.status != "Completed").count()
+    total_documents = db.query(DocumentRecord).count() or len(all_execs)
+    doc_pages_sum = sum(d.page_count or 1 for d in db.query(DocumentRecord).all())
+    total_pages = doc_pages_sum if doc_pages_sum > 0 else max(db.query(KnowledgeChunk).count(), len(all_execs))
+    savings_sum = round(sum(u.savings_usd or 0.0 for u in db.query(UsageCostRecord).all()), 4)
+    if savings_sum <= 0 and baseline_cost_usd > cur["cost"]:
+        savings_sum = round(baseline_cost_usd - cur["cost"], 4)
 
-    vessel_names = ["MV Pacific Horizon", "MT Ocean Vanguard", "MV Coral Star"]
+    db_vessels = db.query(Vessel).order_by(Vessel.id.asc()).all()
+    vessel_meta = {v.name: v for v in db_vessels}
+    vessel_names = [v.name for v in db_vessels] if db_vessels else ["MV Pacific Horizon", "MT Ocean Vanguard", "MV Coral Star"]
     vessels = []
     for v_name in vessel_names:
         v_parts = db.query(SparePart).filter(SparePart.vessel_name == v_name).count()
@@ -199,8 +218,12 @@ def compute_dashboard_metrics(
         v_jobs_open = db.query(MaintenanceJob).filter(MaintenanceJob.vessel_name == v_name, MaintenanceJob.status != "Completed").count()
         v_pending_rev = db.query(SparePart).filter(SparePart.vessel_name == v_name, SparePart.review_status == "pending").count()
         readiness = max(65, min(100, 100 - (v_pending_rev * 12) - (v_jobs_open * 3)))
+        meta = vessel_meta.get(v_name)
         vessels.append({
             "name": v_name,
+            "imoNumber": meta.imo_number if meta else None,
+            "vesselType": meta.vessel_type if meta else "Marine Vessel",
+            "flagState": meta.flag_state if meta else None,
             "readinessPct": readiness,
             "partsCount": v_parts,
             "openJobsCount": v_jobs_open,
@@ -210,7 +233,11 @@ def compute_dashboard_metrics(
     return {
         "mode": setting.orchestrator_mode if setting.orchestrator_mode == "native_render" else ("rest_api" if is_api_key_configured(setting.n8n_api_key) else "webhook_only"),
         "partsCount": parts_count,
+        "jobsCount": jobs_count,
         "openTicketsCount": open_tickets_count,
+        "totalDocuments": total_documents,
+        "totalPages": total_pages,
+        "estimatedSavingsUsd": savings_sum,
         "vessels": vessels,
         "kpis": {
             "executions": {"value": cur["count"], "delta": _delta(cur["count"], prev["count"])},

@@ -514,29 +514,57 @@ def list_knowledge_pages(db: Session = Depends(get_db)):
 
 @router.post("/api/knowledge/chat")
 def knowledge_chat(body: KnowledgeChatBody, db: Session = Depends(get_db)):
-    terms = [t.lower() for t in re.findall(r"[a-zA-Z0-9\-]{3,}", body.question)]
+    import math
+    from collections import Counter
+
+    terms = [t.lower() for t in re.findall(r"[a-zA-Z0-9\-]{2,}", body.question)]
     q = db.query(KnowledgeChunk)
     if body.vessel_name and body.vessel_name != "all":
         q = q.filter(KnowledgeChunk.vessel_name == body.vessel_name)
     chunks = q.all()
 
-    scored: list[tuple[int, KnowledgeChunk]] = []
-    for c in chunks:
-        hay = f"{c.vessel_name} {c.manual_name} {c.equipment_system} {c.content} {c.keywords or ''}".lower()
-        score = sum(1 for t in terms if t in hay)
-        if score > 0:
-            scored.append((score, c))
-
-    scored.sort(key=lambda x: x[0], reverse=True)
-    top = [item[1] for item in scored[:3]]
-    if not top and chunks:
-        top = chunks[:2]
-
-    if not top:
+    if not chunks:
         return {
             "answer": "No indexed ship manual pages match yet. Upload a manual in Run & Upload Studio first.",
             "citations": [],
         }
+
+    # Build BM25 corpus stats
+    doc_tokens: list[list[str]] = []
+    df: Counter[str] = Counter()
+    for c in chunks:
+        hay = f"{c.vessel_name} {c.manual_name} {c.equipment_system} {c.content} {c.keywords or ''}".lower()
+        toks = re.findall(r"[a-zA-Z0-9\-]{2,}", hay)
+        doc_tokens.append(toks)
+        for u in set(toks):
+            df[u] += 1
+
+    n_docs = len(chunks)
+    avgdl = max(1.0, sum(len(t) for t in doc_tokens) / n_docs)
+    k1, b = 1.5, 0.75
+
+    scored: list[tuple[float, KnowledgeChunk]] = []
+    for c, toks in zip(chunks, doc_tokens):
+        if not terms:
+            scored.append((1.0, c))
+            continue
+        tf = Counter(toks)
+        dl = len(toks) or 1
+        score = 0.0
+        for t in terms:
+            freq = tf.get(t, 0)
+            if freq == 0:
+                continue
+            idf = math.log(1.0 + (n_docs - df[t] + 0.5) / (df[t] + 0.5))
+            denom = freq + k1 * (1.0 - b + b * (dl / avgdl))
+            score += idf * ((freq * (k1 + 1.0)) / denom)
+        if score > 0.0:
+            scored.append((score, c))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    top_scored = scored[:3]
+    if not top_scored and chunks:
+        top_scored = [(0.1, c) for c in chunks[:2]]
 
     citations = [
         {
@@ -545,10 +573,14 @@ def knowledge_chat(body: KnowledgeChatBody, db: Session = Depends(get_db)):
             "page_number": c.page_number,
             "equipment_system": c.equipment_system,
             "excerpt": c.content[:240],
+            "score": round(sc, 3),
         }
-        for c in top
+        for sc, c in top_scored
     ]
-    summary_lines = [f"• [{c.manual_name} · Page {c.page_number}] ({c.vessel_name}): {c.content[:200]}" for c in top]
+    summary_lines = [
+        f"• [{c.manual_name} · Page {c.page_number}] ({c.vessel_name}): {c.content[:200]}"
+        for _, c in top_scored
+    ]
     return {
         "answer": "Based on the indexed ship manuals:\n" + "\n".join(summary_lines),
         "citations": citations,

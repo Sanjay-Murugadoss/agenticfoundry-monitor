@@ -105,6 +105,10 @@ def _default_operator(db: Session) -> User:
     )
 
 
+def _auth_required() -> bool:
+    return os.getenv("REQUIRE_AUTH", "false").lower() in ("1", "true", "yes")
+
+
 def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: Session = Depends(get_db),
@@ -113,7 +117,10 @@ def get_current_user(
         try:
             return decode_token_user(credentials.credentials, db)
         except HTTPException:
-            pass
+            if _auth_required():
+                raise
+    if _auth_required():
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
     return _default_operator(db)
 
 

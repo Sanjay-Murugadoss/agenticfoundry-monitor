@@ -220,3 +220,103 @@ class KnowledgeChunk(Base):
     content = Column(Text, nullable=False)
     keywords = Column(String(500), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class Vessel(Base):
+    __tablename__ = "vessels"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(160), unique=True, index=True, nullable=False)
+    imo_number = Column(String(32), index=True, nullable=True)
+    vessel_type = Column(String(80), nullable=False, default="Bulk Carrier")
+    flag_state = Column(String(80), nullable=False, default="Marshall Islands")
+    fleet_group = Column(String(80), nullable=False, default="Pacific Fleet")
+    workflow_id = Column(String(100), nullable=True)
+    readiness_score = Column(Float, nullable=False, default=94.0)
+    status = Column(String(30), nullable=False, default="active")
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class DocumentRecord(Base):
+    __tablename__ = "document_records"
+
+    id = Column(String(64), primary_key=True, index=True)
+    execution_id = Column(String(100), ForeignKey("executions.id", ondelete="SET NULL"), index=True, nullable=True)
+    vessel_name = Column(String(160), index=True, nullable=False, default="MV Pacific Horizon")
+    filename = Column(String(255), nullable=False)
+    doc_format = Column(String(30), nullable=False, default="pdf")
+    source_connector = Column(String(60), nullable=False, default="Manual Upload")
+    size_bytes = Column(Integer, nullable=False, default=0)
+    page_count = Column(Integer, nullable=False, default=1)
+    ocr_provider = Column(String(60), nullable=False, default="native-pdf")
+    ocr_model_version = Column(String(60), nullable=False, default="pypdf-v1")
+    avg_confidence = Column(Float, nullable=False, default=0.90)
+    verification_status = Column(String(30), nullable=False, default="VERIFIED")  # VERIFIED | NEEDS_REVIEW | REJECTED
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class OCRJob(Base):
+    __tablename__ = "ocr_jobs"
+
+    id = Column(String(64), primary_key=True, index=True)
+    execution_id = Column(String(100), index=True, nullable=True)
+    document_id = Column(String(64), index=True, nullable=True)
+    filename = Column(String(255), nullable=False)
+    vessel_name = Column(String(160), nullable=False, default="MV Pacific Horizon")
+    provider_name = Column(String(60), nullable=False, default="auto")
+    status = Column(String(30), index=True, nullable=False, default="queued")  # queued | processing | completed | failed | cancelled
+    progress_pct = Column(Integer, nullable=False, default=0)
+    pages_processed = Column(Integer, nullable=False, default=0)
+    total_pages = Column(Integer, nullable=False, default=1)
+    error_message = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class IntegrationConfig(Base):
+    __tablename__ = "integration_configs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    key = Column(String(60), unique=True, index=True, nullable=False)
+    name = Column(String(120), nullable=False)
+    category = Column(String(40), nullable=False)  # ocr | storage | ticketing | orchestrator
+    enabled = Column(Boolean, nullable=False, default=False)
+    status = Column(String(40), nullable=False, default="not_configured")  # active | standby | not_configured | error
+    endpoint_url = Column(String(500), nullable=True)
+    config_summary = Column(String(255), nullable=True)
+    last_checked_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class UsageCostRecord(Base):
+    __tablename__ = "usage_cost_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    execution_id = Column(String(100), ForeignKey("executions.id", ondelete="CASCADE"), index=True, nullable=False)
+    vessel_name = Column(String(160), nullable=False, default="MV Pacific Horizon")
+    model_name = Column(String(60), nullable=False, default="gpt-6-luna")
+    ocr_provider = Column(String(60), nullable=False, default="native-pdf")
+    pages_processed = Column(Integer, nullable=False, default=1)
+    prompt_tokens = Column(Integer, nullable=False, default=0)
+    completion_tokens = Column(Integer, nullable=False, default=0)
+    llm_cost_usd = Column(Float, nullable=False, default=0.0)
+    baseline_cost_usd = Column(Float, nullable=False, default=0.0)
+    savings_usd = Column(Float, nullable=False, default=0.0)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ExtractedFieldRecord(Base):
+    __tablename__ = "extracted_field_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    execution_id = Column(String(100), ForeignKey("executions.id", ondelete="CASCADE"), index=True, nullable=False)
+    entity_type = Column(String(40), nullable=False, default="spare_part")  # spare_part | maintenance_job
+    field_name = Column(String(80), nullable=False)
+    field_value = Column(Text, nullable=False)
+    normalized_value = Column(Text, nullable=False)
+    ocr_provider = Column(String(60), nullable=False, default="native-pdf")
+    ocr_model_version = Column(String(60), nullable=False, default="pypdf-v1")
+    confidence = Column(Float, nullable=False, default=0.90)
+    verification_status = Column(String(30), nullable=False, default="VERIFIED")  # VERIFIED | NEEDS_REVIEW | REJECTED
+    review_status = Column(String(30), nullable=False, default="approved")  # approved | pending | rejected
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
