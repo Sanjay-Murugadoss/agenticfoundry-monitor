@@ -95,7 +95,7 @@ export function Layout() {
               <span
                 className="af-live ml-1"
                 style={{ backgroundColor: n8nOnline ? 'var(--ok)' : 'var(--bad)' }}
-                title={n8nOnline ? (isWebhookMode ? 'LIVE · WEBHOOK MODE' : 'Connected') : 'Offline'}
+                title={n8nOnline ? (isWebhookMode ? 'LIVE · WEBHOOK TELEMETRY' : 'Connected') : 'Offline'}
               />
             </NavLink>
 

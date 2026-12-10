@@ -132,7 +132,7 @@ export function Dashboard() {
             <span>
               {n8nOnline
                 ? isWebhookMode
-                  ? 'LIVE · WEBHOOK MODE'
+                  ? 'LIVE · WEBHOOK TELEMETRY'
                   : `LIVE · SYNCED ${syncedAgo}`
                 : 'N8N OFFLINE'}
             </span>

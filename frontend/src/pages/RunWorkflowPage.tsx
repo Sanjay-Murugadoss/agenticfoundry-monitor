@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Play, Save, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -55,8 +56,15 @@ export function RunWorkflowPage() {
       });
       setResult({
         elapsedSec: ((performance.now() - t0) / 1000).toFixed(2),
+        executionId: res.data.executionId,
         output: res.data.output,
       });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['metrics'] }),
+        qc.invalidateQueries({ queryKey: ['executions'] }),
+        qc.invalidateQueries({ queryKey: ['alerts'] }),
+        qc.invalidateQueries({ queryKey: ['health'] }),
+      ]);
     } catch (err: any) {
       setError(err?.response?.data?.detail || 'Workflow run failed.');
     } finally {
@@ -201,7 +209,17 @@ export function RunWorkflowPage() {
           </div>
         ) : (
           <>
-            <div className="text-xs font-semibold text-[var(--ok)]">✔ Done in {result.elapsedSec}s</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-[var(--ok)]">✔ Done in {result.elapsedSec}s</div>
+              {result.executionId && (
+                <Link
+                  to={`/executions/${result.executionId}`}
+                  className="text-xs font-semibold text-[var(--brand)] no-underline"
+                >
+                  Inspect Execution #{result.executionId} ›
+                </Link>
+              )}
+            </div>
             <pre className="font-mono text-xs bg-[var(--bg)] p-3 rounded-lg overflow-x-auto">
               {JSON.stringify(result.output, null, 2)}
             </pre>

@@ -95,10 +95,10 @@ export function SettingsPage() {
               <input value={form.n8n_base_url || ''} onChange={(e) => setForm({ ...form, n8n_base_url: e.target.value })} className="cosmos-input w-full text-xs mt-1" />
             </div>
             <div>
-              <label className="text-xs text-[var(--mut)]">n8n API Key (Optional)</label>
+              <label className="text-xs text-[var(--mut)]">n8n REST API Key (Optional — Paid Cloud / Self-Hosted only)</label>
               <input type="password" value={form.n8n_api_key || ''} onChange={(e) => setForm({ ...form, n8n_api_key: e.target.value })} placeholder="Leave blank on n8n Cloud Free Trial" className="cosmos-input w-full text-xs mt-1" />
               <p className="text-[11px] text-[var(--mut)] mt-1">
-                Only needed on paid n8n Cloud or self-hosted n8n. Free trial runs in Webhook Telemetry Mode.
+                n8n Cloud Free Trial uses Webhook Telemetry automatically.
               </p>
             </div>
             <div>

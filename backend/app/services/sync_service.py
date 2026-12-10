@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
+from app.config import is_api_key_configured
 from app.models import ActivityLog, AppSetting, Execution, Workflow
 from app.services.anomaly_service import dispatch_alert_webhook, evaluate_anomalies
 from app.services.cost_service import get_model_pricing
@@ -40,10 +41,19 @@ def _append_sync_history(setting: AppSetting, entry: dict) -> None:
 
 async def sync_from_n8n(db: Session) -> dict:
     setting = get_app_setting(db)
-    if not setting.n8n_base_url or not setting.n8n_api_key:
+    if not setting.n8n_base_url or not is_api_key_configured(setting.n8n_api_key):
+        prune_old_activity_logs(db, days=7)
+        setting.last_sync_at = datetime.now(timezone.utc)
+        setting.last_sync_status = "ok"
         setting.last_sync_error = None
         db.commit()
-        return {"synced": True, "mode": "webhook_only", "workflows": 0, "executions": 0}
+        return {
+            "synced": True,
+            "mode": "webhook_only",
+            "message": "Webhook telemetry mode active (no n8n REST API key required).",
+            "workflows": 0,
+            "executions": 0,
+        }
 
     client = N8NClient(
         base_url=setting.n8n_base_url,

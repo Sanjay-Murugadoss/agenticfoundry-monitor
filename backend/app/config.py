@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     N8N_WEBHOOK_SECRET: str = ""
 
 
+_UNCONFIGURED_KEYS = {"", "none", "null", "disabled"}
+
+
+def is_api_key_configured(raw: str | None) -> bool:
+    return (raw or "").strip().lower() not in _UNCONFIGURED_KEYS
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

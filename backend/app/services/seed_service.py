@@ -1,6 +1,6 @@
 import os
 from sqlalchemy.orm import Session
-from app.config import get_settings
+from app.config import get_settings, is_api_key_configured
 from app.models import AppSetting, ModelPricing, User, Workflow
 from app.security import hash_password
 
@@ -61,16 +61,13 @@ def ensure_seeded(db: Session) -> None:
                 )
             )
 
-    if not setting.n8n_api_key and db.query(Workflow).count() == 0:
-        webhook_url = setting.n8n_webhook_url or cfg.N8N_TICKET_WEBHOOK_URL or ""
-        path = webhook_url.rstrip("/").split("/")[-1] if webhook_url else "smart-support-ticket"
-        wf_id = path or "smart-support-ticket"
+    if not is_api_key_configured(setting.n8n_api_key) and not db.query(Workflow).filter(Workflow.id == "ijcMebTqkAFHkzd9").first():
         db.add(
             Workflow(
-                id=wf_id,
-                name="Smart Support Desk - Ticket Classification",
+                id="ijcMebTqkAFHkzd9",
+                name="AgenticFoundry - Smart Support & Automation",
                 active=True,
-                webhook_path=wf_id,
+                webhook_path="smart-support-ticket",
                 is_default=True,
             )
         )

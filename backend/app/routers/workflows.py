@@ -22,7 +22,7 @@ from app.services.anomaly_service import dispatch_alert_webhook, evaluate_anomal
 from app.services.cost_service import calculate_cost_usd, get_model_pricing
 from app.services.event_bus import event_bus
 from app.services.n8n_client import N8NClient
-from app.services.parser import _extract_tokens_from_obj
+from app.services.parser import _extract_tokens_from_obj, parse_iso_datetime
 from app.services.sync_service import get_app_setting, sync_from_n8n
 
 router = APIRouter(tags=["workflows"])
@@ -38,8 +38,8 @@ def _resolve_workflow(db: Session, workflow_id: Optional[str], setting_webhook_u
         return wf
     slug = (setting_webhook_url or "").rstrip("/").split("/")[-1] or "smart-support-ticket"
     wf = Workflow(
-        id=workflow_id or slug,
-        name="Smart Support Desk - Ticket Classification",
+        id=workflow_id or "ijcMebTqkAFHkzd9",
+        name="AgenticFoundry - Smart Support & Automation",
         active=True,
         webhook_path=slug,
         is_default=True,
@@ -52,12 +52,13 @@ def _resolve_workflow(db: Session, workflow_id: Optional[str], setting_webhook_u
 
 def _build_synthetic_timeline(duration_ms: int, status: str, prompt_t: int, comp_t: int, total_t: int, output: Any) -> list[dict[str, Any]]:
     d1 = max(1, int(duration_ms * 0.1))
-    d2 = max(1, int(duration_ms * 0.8))
-    d3 = max(1, duration_ms - d1 - d2)
+    d2 = max(1, int(duration_ms * 0.65))
+    d3 = max(1, int(duration_ms * 0.15))
+    d4 = max(1, duration_ms - d1 - d2 - d3)
     preview = json.dumps(output)[:4096] if output is not None else ""
     return [
         {
-            "nodeName": "Webhook Trigger",
+            "nodeName": "Receive Webhook Request",
             "startOffsetMs": 0,
             "executionTimeMs": d1,
             "status": "success",
@@ -68,7 +69,7 @@ def _build_synthetic_timeline(duration_ms: int, status: str, prompt_t: int, comp
             "error": None,
         },
         {
-            "nodeName": "Validate & Classify Ticket",
+            "nodeName": "Authenticate, Validate & Classify",
             "startOffsetMs": d1,
             "executionTimeMs": d2,
             "status": status,
@@ -79,9 +80,20 @@ def _build_synthetic_timeline(duration_ms: int, status: str, prompt_t: int, comp
             "error": None if status == "success" else "Execution returned error",
         },
         {
-            "nodeName": "Respond to Webhook",
+            "nodeName": "Decision Gate",
             "startOffsetMs": d1 + d2,
             "executionTimeMs": d3,
+            "status": status,
+            "promptTokens": 0,
+            "completionTokens": 0,
+            "totalTokens": 0,
+            "outputPreview": "",
+            "error": None,
+        },
+        {
+            "nodeName": "Respond to Webhook",
+            "startOffsetMs": d1 + d2 + d3,
+            "executionTimeMs": d4,
             "status": status,
             "promptTokens": 0,
             "completionTokens": 0,
@@ -112,24 +124,38 @@ async def _record_webhook_execution(
         t_tok = p_tok + c_tok
     cost_usd = calculate_cost_usd(p_tok, c_tok, p_price, c_price)
 
+    exec_meta = output_payload.get("execution") if isinstance(output_payload, dict) and isinstance(output_payload.get("execution"), dict) else {}
     ex_id = str(
         execution_id
+        or exec_meta.get("executionId")
         or (output_payload.get("executionId") if isinstance(output_payload, dict) else None)
         or f"wh-{uuid.uuid4().hex[:10]}"
     )
+
+    if isinstance(output_payload, dict) and output_payload.get("success") is False:
+        status_str = "error"
+        if not error_message:
+            error_message = str(output_payload.get("message") or output_payload.get("error") or "Workflow returned success=false")
+
+    effective_duration_ms = int(exec_meta.get("durationMs") or duration_ms)
+    wf_name = str(exec_meta.get("workflowName") or wf.name)
+    now = datetime.now(timezone.utc)
+    started_dt = parse_iso_datetime(exec_meta.get("startedAt")) or now
+    stopped_dt = parse_iso_datetime(exec_meta.get("completedAt")) or now
 
     timeline = explicit_timeline
     if not timeline and isinstance(output_payload, dict) and isinstance(output_payload.get("nodeTimeline"), list):
         timeline = output_payload.get("nodeTimeline")
     if not timeline:
-        timeline = _build_synthetic_timeline(duration_ms, status_str, p_tok, c_tok, t_tok, output_payload)
+        timeline = _build_synthetic_timeline(effective_duration_ms, status_str, p_tok, c_tok, t_tok, output_payload)
 
-    now = datetime.now(timezone.utc)
     existing = db.query(Execution).filter(Execution.id == ex_id).first()
     if existing:
+        existing.workflow_name = wf_name
         existing.status = status_str
-        existing.stopped_at = now
-        existing.duration_ms = duration_ms
+        existing.started_at = started_dt
+        existing.stopped_at = stopped_dt
+        existing.duration_ms = effective_duration_ms
         existing.prompt_tokens = p_tok
         existing.completion_tokens = c_tok
         existing.total_tokens = t_tok
@@ -145,12 +171,12 @@ async def _record_webhook_execution(
         ex = Execution(
             id=ex_id,
             workflow_id=wf.id,
-            workflow_name=wf.name,
+            workflow_name=wf_name,
             status=status_str,
             mode="webhook",
-            started_at=now,
-            stopped_at=now,
-            duration_ms=duration_ms,
+            started_at=started_dt,
+            stopped_at=stopped_dt,
+            duration_ms=effective_duration_ms,
             prompt_tokens=p_tok,
             completion_tokens=c_tok,
             total_tokens=t_tok,

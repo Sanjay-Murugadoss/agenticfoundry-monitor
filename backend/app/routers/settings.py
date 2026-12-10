@@ -2,6 +2,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from app.config import is_api_key_configured
 from app.db import get_db
 from app.models import ModelPricing, User
 from app.schemas import ModelPricingRequest, UpdateSettingsRequest
@@ -17,8 +18,8 @@ def get_settings_endpoint(_admin: User = Depends(require_admin), db: Session = D
     s = get_app_setting(db)
     return {
         "n8n_base_url": s.n8n_base_url,
-        "n8n_api_key_masked": "••••••••••••" if s.n8n_api_key else "",
-        "has_api_key": bool(s.n8n_api_key),
+        "n8n_api_key_masked": "••••••••••••" if is_api_key_configured(s.n8n_api_key) else "",
+        "has_api_key": is_api_key_configured(s.n8n_api_key),
         "n8n_webhook_url": s.n8n_webhook_url,
         "n8n_webhook_secret_masked": "••••••••••••" if s.n8n_webhook_secret else "",
         "has_webhook_secret": bool(s.n8n_webhook_secret),
@@ -87,8 +88,13 @@ async def test_n8n_connection(_admin: User = Depends(require_admin), db: Session
     s = get_app_setting(db)
     client = N8NClient(s.n8n_base_url, s.n8n_api_key, s.n8n_webhook_url, s.n8n_webhook_secret)
     h = await client.check_health()
+    if h["reachable"] and h["mode"] == "webhook_only":
+        s.last_sync_status = "ok"
+        s.last_sync_error = None
+        db.commit()
     return {
         "connected": h["reachable"],
+        "n8nConnected": h["reachable"],
         "reachable": h["reachable"],
         "mode": h["mode"],
         "webhookStatus": h["webhookStatus"],

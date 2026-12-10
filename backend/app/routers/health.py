@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.config import is_api_key_configured
 from app.db import get_db
 from app.models import ActivityLog, Alert, Execution, User, Workflow
 from app.security import require_admin
@@ -30,11 +31,16 @@ async def health_check(db: Session = Depends(get_db)):
         setting.n8n_webhook_secret,
     )
     h = await client.check_health()
+    if h["reachable"] and h["mode"] == "webhook_only":
+        setting.last_sync_status = "ok"
+        setting.last_sync_error = None
+        db.commit()
 
     return {
         "status": "ok" if db_ok else "degraded",
         "database": "connected" if db_ok else "error",
         "mode": h["mode"],
+        "n8nConnected": h["reachable"],
         "n8n": {
             "connected": h["reachable"],
             "reachable": h["reachable"],
@@ -42,7 +48,7 @@ async def health_check(db: Session = Depends(get_db)):
             "webhookStatus": h["webhookStatus"],
             "message": h["message"],
         },
-        "hasApiKey": bool(setting.n8n_api_key),
+        "hasApiKey": is_api_key_configured(setting.n8n_api_key),
         "lastSyncAt": setting.last_sync_at.isoformat() if setting.last_sync_at else None,
         "lastSyncStatus": setting.last_sync_status,
         "lastSyncError": setting.last_sync_error,

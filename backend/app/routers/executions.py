@@ -2,6 +2,8 @@ import csv
 import io
 import json
 import math
+import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -9,8 +11,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
+from app.config import is_api_key_configured
 from app.db import get_db
 from app.models import Execution, User
+from app.routers.workflows import _record_webhook_execution, _resolve_workflow
 from app.security import (
     assert_workflow_access,
     get_allowed_workflow_ids,
@@ -184,6 +188,7 @@ def get_execution_detail(
     assert_workflow_access(current_user, e.workflow_id, db)
 
     setting = get_app_setting(db)
+    n8n_url = f"{setting.n8n_base_url.rstrip('/')}/workflow/{e.workflow_id}/executions/{e.id}"
     return {
         "id": e.id,
         "workflow_id": e.workflow_id,
@@ -205,7 +210,8 @@ def get_execution_detail(
         "output": json.loads(e.final_output_json) if e.final_output_json else None,
         "error_message": e.error_message,
         "node_timeline": json.loads(e.node_timeline_json) if e.node_timeline_json else [],
-        "n8n_url": f"{setting.n8n_base_url.rstrip('/')}/workflow/{e.workflow_id}/executions/{e.id}",
+        "n8n_url": n8n_url,
+        "openInN8nUrl": n8n_url,
     }
 
 
@@ -222,6 +228,35 @@ async def retry_execution(
     assert_workflow_access(current_user, e.workflow_id, db)
 
     setting = get_app_setting(db)
+    if not is_api_key_configured(setting.n8n_api_key):
+        client = N8NClient(
+            setting.n8n_base_url,
+            setting.n8n_api_key,
+            setting.n8n_webhook_url,
+            setting.n8n_webhook_secret,
+        )
+        payload = json.loads(e.input_payload_json) if e.input_payload_json else {"test": True}
+        if isinstance(payload, dict):
+            payload = {**payload, "requestId": f"retry-{uuid.uuid4().hex[:8]}"}
+        wf = _resolve_workflow(db, e.workflow_id, setting.n8n_webhook_url)
+        t0 = time.perf_counter()
+        try:
+            result = await client.trigger_webhook(payload)
+            duration_ms = max(1, int((time.perf_counter() - t0) * 1000))
+            new_ex = await _record_webhook_execution(
+                db,
+                wf=wf,
+                status_str="success",
+                duration_ms=duration_ms,
+                input_payload=payload,
+                output_payload=result,
+                triggered_by=current_user,
+            )
+            log_activity(db, "retry", f"Replayed execution #{execution_id} -> #{new_ex.id}", user=current_user, ip_address=get_client_ip(request))
+            return {"ok": True, "executionId": new_ex.id, "result": result}
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Webhook replay failed: {str(exc)}")
+
     client = N8NClient(setting.n8n_base_url, setting.n8n_api_key)
     try:
         res = await client.retry_execution(execution_id)

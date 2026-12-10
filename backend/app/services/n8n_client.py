@@ -1,11 +1,12 @@
 from typing import Any, Optional
 import httpx
+from app.config import is_api_key_configured
 
 
 class N8NClient:
     def __init__(self, base_url: str, api_key: str, webhook_url: str = "", webhook_secret: str = ""):
         self.base_url = (base_url or "").strip().rstrip("/")
-        self.api_key = (api_key or "").strip()
+        self.api_key = (api_key or "").strip() if is_api_key_configured(api_key) else ""
         self.webhook_url = (webhook_url or "").strip()
         self.webhook_secret = (webhook_secret or "").strip()
 
@@ -29,6 +30,13 @@ class N8NClient:
                     headers=headers,
                 )
                 ok = 200 <= resp.status_code < 300
+                if ok:
+                    try:
+                        body = resp.json()
+                        if isinstance(body, dict) and body.get("success") is False:
+                            ok = False
+                    except Exception:
+                        pass
                 return ok, resp.status_code, "ok" if ok else f"HTTP {resp.status_code}"
         except Exception as exc:
             return False, None, str(exc)
