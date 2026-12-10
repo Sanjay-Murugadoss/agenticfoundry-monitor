@@ -162,3 +162,12 @@ def test_integrations_vessels_jobs_and_bm25_rag():
         assert csv_res.status_code == 200
         assert "text/csv" in csv_res.headers.get("content-type", "")
         assert "AgenticFoundry" in csv_res.text or "Fleet" in csv_res.text
+
+        # Malformed / no-startxref PDF upload must recover cleanly (HTTP 200, never 500)
+        bad_pdf_res = client.post(
+            "/api/pipeline/upload",
+            files={"file": ("PREM_M.pdf", b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF", "application/pdf")},
+            data={"vessel_name": "MV Pacific Horizon"},
+        )
+        assert bad_pdf_res.status_code == 200
+        assert bad_pdf_res.json()["ok"] is True

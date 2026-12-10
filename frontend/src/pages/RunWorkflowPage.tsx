@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Copy, Play, Upload, Zap } from 'lucide-react';
-import { api, API_BASE_URL } from '../lib/api';
+import { api, API_BASE_URL, formatApiError } from '../lib/api';
 
 const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB chunks (fast & safe under Cloudflare/Render limits)
 
@@ -135,8 +135,7 @@ export function RunWorkflowPage() {
       }
       await invalidateAll();
     } catch (err: any) {
-      const msg = err?.response?.data?.detail || err?.message || 'Upload extraction failed.';
-      setError(msg);
+      setError(formatApiError(err, 'Upload extraction failed.'));
     } finally {
       setRunning(false);
       setProgressPct(null);
@@ -153,7 +152,7 @@ export function RunWorkflowPage() {
       setResult(res);
       await invalidateAll();
     } catch (err: any) {
-      setError(err?.response?.data?.detail || err?.message || 'Preset extraction failed.');
+      setError(formatApiError(err, 'Preset extraction failed.'));
     } finally {
       setRunning(false);
     }

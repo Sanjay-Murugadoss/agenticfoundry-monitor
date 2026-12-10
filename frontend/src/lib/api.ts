@@ -63,3 +63,17 @@ api.interceptors.response.use(
     return Promise.reject(err);
   }
 );
+
+export function formatApiError(err: any, fallback = 'Request failed. Please try again.'): string {
+  const detail = err?.response?.data?.detail;
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  const status = err?.response?.status;
+  if (status === 401) return 'Authentication required. Please sign in or check permissions.';
+  if (status === 403) return 'Permission denied for this operation.';
+  if (status && status >= 500) return `Server processing error (HTTP ${status}). Your file is safe — please retry.`;
+  if (err?.code === 'ECONNABORTED') return 'Request timed out while waiting for the server. Please retry.';
+  if (!err?.response || err?.code === 'ERR_NETWORK' || err?.message === 'Network Error') {
+    return 'Unable to reach the backend server (it may be waking up on Render or offline). Please wait a few seconds and retry.';
+  }
+  return err?.message || fallback;
+}
