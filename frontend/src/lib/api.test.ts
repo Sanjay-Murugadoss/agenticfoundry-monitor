@@ -3,20 +3,25 @@ import { normalizeApiBaseUrl } from './api';
 import { formatCurrency, formatTokens } from './format';
 
 describe('normalizeApiBaseUrl', () => {
-  it('falls back to localhost in dev when empty', () => {
-    expect(normalizeApiBaseUrl('')).toBe('http://localhost:8000/api');
-    expect(normalizeApiBaseUrl(undefined)).toBe('http://localhost:8000/api');
+  it('falls back to localhost in dev and Render backend in prod when empty', () => {
+    expect(normalizeApiBaseUrl('', false)).toBe('http://localhost:8000/api');
+    expect(normalizeApiBaseUrl(undefined, false)).toBe('http://localhost:8000/api');
+    expect(normalizeApiBaseUrl('', true)).toBe('https://agenticfoundry-backend.onrender.com/api');
+    expect(normalizeApiBaseUrl('undefined', true)).toBe('https://agenticfoundry-backend.onrender.com/api');
   });
 
-  it('prepends https:// for bare Render hostnames', () => {
-    expect(normalizeApiBaseUrl('agenticfoundry-backend-xxxx.onrender.com')).toBe(
+  it('prepends https:// for bare Render hostnames and upgrades http:// ononrender.com', () => {
+    expect(normalizeApiBaseUrl('agenticfoundry-backend-xxxx.onrender.com', true)).toBe(
       'https://agenticfoundry-backend-xxxx.onrender.com/api'
+    );
+    expect(normalizeApiBaseUrl('http://agenticfoundry-backend.onrender.com', true)).toBe(
+      'https://agenticfoundry-backend.onrender.com/api'
     );
   });
 
   it('preserves https:// and avoids duplicate /api', () => {
-    expect(normalizeApiBaseUrl('https://my-api.onrender.com/api/')).toBe('https://my-api.onrender.com/api');
-    expect(normalizeApiBaseUrl('https://my-api.onrender.com/')).toBe('https://my-api.onrender.com/api');
+    expect(normalizeApiBaseUrl('https://my-api.onrender.com/api/', true)).toBe('https://my-api.onrender.com/api');
+    expect(normalizeApiBaseUrl('https://my-api.onrender.com/', true)).toBe('https://my-api.onrender.com/api');
   });
 });
 

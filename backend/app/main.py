@@ -78,9 +78,11 @@ cfg = get_settings()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=parse_cors_origins(cfg.FRONTEND_URL),
-    allow_credentials=True,
+    allow_origin_regex=r"^https://([a-zA-Z0-9-]+\.)?onrender\.com$|^http://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 

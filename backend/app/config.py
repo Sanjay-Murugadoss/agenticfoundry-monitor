@@ -31,7 +31,11 @@ def get_settings() -> Settings:
 
 
 def parse_cors_origins(raw_origins: str) -> list[str]:
-    origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    origins: list[str] = [
+        "https://agenticfoundry-frontend.onrender.com",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
     for item in (raw_origins or "").split(","):
         cleaned = item.strip().rstrip("/")
         if not cleaned:

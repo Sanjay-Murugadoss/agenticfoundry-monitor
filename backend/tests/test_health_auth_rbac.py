@@ -32,3 +32,16 @@ def test_login_and_rbac(client):
 
     for path in ("/api/users", "/api/settings", "/api/activity", "/api/diagnostics"):
         assert client.get(path, headers=bob_h).status_code == 403
+
+
+def test_cors_preflight_render_origin(client):
+    resp = client.options(
+        "/api/auth/login",
+        headers={
+            "Origin": "https://agenticfoundry-frontend.onrender.com",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "Content-Type,Authorization",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == "https://agenticfoundry-frontend.onrender.com"

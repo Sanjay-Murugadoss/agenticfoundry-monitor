@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
+import { api, API_BASE_URL } from '../lib/api';
 import { useAuth } from '../lib/auth';
 
 export function Login() {
@@ -11,18 +12,33 @@ export function Login() {
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [waking, setWaking] = useState(false);
+
+  useEffect(() => {
+    api.get('/health').catch(() => {});
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setSubmitting(true);
+    setWaking(false);
+    const wakeTimer = window.setTimeout(() => setWaking(true), 3000);
     try {
       await login(email.trim().toLowerCase(), password);
       navigate('/', { replace: true });
     } catch (err: any) {
-      setError(err?.response?.data?.detail || err?.message || 'Login failed');
+      if (!err?.response) {
+        setError(
+          `Cannot reach backend (${API_BASE_URL}). If Render is waking up, wait a few seconds and try again.`
+        );
+      } else {
+        setError(err?.response?.data?.detail || err?.message || 'Login failed');
+      }
     } finally {
+      window.clearTimeout(wakeTimer);
       setSubmitting(false);
+      setWaking(false);
     }
   };
 
@@ -76,7 +92,7 @@ export function Login() {
           )}
 
           <button type="submit" disabled={submitting} className="pri w-full py-2.5 text-sm">
-            {submitting ? 'Signing in…' : 'Sign in'}
+            {submitting ? (waking ? 'Waking server & signing in…' : 'Signing in…') : 'Sign in'}
           </button>
         </form>
 
