@@ -51,7 +51,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = async (email: string, password: string) => {
     const res = await api.post('/auth/login', { email, password });
-    localStorage.setItem('af_token', res.data.access_token);
+    const jwt = res.data?.access_token ?? res.data?.token;
+    if (!jwt) {
+      throw new Error('Login succeeded but no token was returned by the server.');
+    }
+    localStorage.setItem('af_token', jwt);
     localStorage.setItem('af_user', JSON.stringify(res.data.user));
     setUser(res.data.user);
   };

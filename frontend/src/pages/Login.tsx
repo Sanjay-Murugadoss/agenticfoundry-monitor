@@ -20,7 +20,7 @@ export function Login() {
       await login(email.trim().toLowerCase(), password);
       navigate('/', { replace: true });
     } catch (err: any) {
-      setError(err?.response?.data?.detail || 'Invalid email or password');
+      setError(err?.response?.data?.detail || err?.message || 'Login failed');
     } finally {
       setSubmitting(false);
     }
@@ -89,7 +89,7 @@ export function Login() {
           }}
           className="w-full mt-3 cosmos-input text-xs font-semibold text-[var(--mut)] hover:text-[var(--brand)] hover:border-[var(--brand)] cursor-pointer"
         >
-          Use demo admin (admin@example.com)
+          Fill demo admin (admin@example.com)
         </button>
 
         <p className="text-[11px] text-[var(--mut)] text-center mt-4">
