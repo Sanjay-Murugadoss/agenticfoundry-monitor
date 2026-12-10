@@ -84,6 +84,46 @@
   color-scheme: light;
 }
 
+:root[data-theme='obsidian-emerald'] {
+  --bg: #040d0a;
+  --card: #091a14;
+  --card2: #0f2920;
+  --tx: #ecfdf5;
+  --mut: #6ee7b7;
+  --bd: #153e30;
+  --brand: #10b981;
+  --brand2: #2dd4bf;
+  --brand3: #38bdf8;
+  --teal: #2dd4bf;
+  --indigo: #38bdf8;
+  --ok: #34d399;
+  --bad: #fb7185;
+  --warn: #fbbf24;
+  --info: #38bdf8;
+  --header-bg: rgba(9, 26, 20, 0.88);
+  color-scheme: dark;
+}
+
+:root[data-theme='pearl-rose'] {
+  --bg: #f8f6fa;
+  --card: #ffffff;
+  --card2: #f1edf7;
+  --tx: #1e1b4b;
+  --mut: #4c1d95;
+  --bd: #ddd6fe;
+  --brand: #4338ca;
+  --brand2: #0d9488;
+  --brand3: #db2777;
+  --teal: #0d9488;
+  --indigo: #4338ca;
+  --ok: #15803d;
+  --bad: #dc2626;
+  --warn: #b45309;
+  --info: #0284c7;
+  --header-bg: rgba(255, 255, 255, 0.94);
+  color-scheme: light;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -160,8 +200,10 @@ select option {
 
 :root[data-theme='maritime-light'] .af-card,
 :root[data-theme='solar-contrast'] .af-card,
+:root[data-theme='pearl-rose'] .af-card,
 :root[data-theme='maritime-light'] .cosmos-card,
-:root[data-theme='solar-contrast'] .cosmos-card {
+:root[data-theme='solar-contrast'] .cosmos-card,
+:root[data-theme='pearl-rose'] .cosmos-card {
   background: var(--card);
   border: 1px solid var(--bd);
   box-shadow: 0 4px 18px -6px rgba(15, 23, 42, 0.08);

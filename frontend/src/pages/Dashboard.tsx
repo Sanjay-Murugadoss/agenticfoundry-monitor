@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Anchor, Upload, Zap } from 'lucide-react';
+import { Activity, Anchor, CheckCircle2, Clock, DollarSign, Upload, Zap } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -177,7 +177,10 @@ export function Dashboard() {
       {/* 4 Big Friendly KPI Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="af-card af-card-hover fade-up p-5">
-          <div className="text-xs text-[var(--mut)] font-semibold">Total Executions</div>
+          <div className="text-xs text-[var(--mut)] font-semibold flex items-center gap-1.5">
+            <Activity className="w-3.5 h-3.5 text-[var(--brand)]" />
+            <span>Total Executions</span>
+          </div>
           <div className="text-3xl font-bold tabular-nums mt-1.5">{Math.round(cExec)}</div>
           <div className={`text-xs font-semibold tabular-nums mt-2 ${kpis.executions.delta >= 0 ? 'text-[var(--ok)]' : 'text-[var(--bad)]'}`}>
             {kpis.executions.delta >= 0 ? '▲' : '▼'} {Math.abs(kpis.executions.delta)}% vs prior
@@ -185,7 +188,10 @@ export function Dashboard() {
         </div>
 
         <div className="af-card af-card-hover fade-up p-5">
-          <div className="text-xs text-[var(--mut)] font-semibold">Success Rate</div>
+          <div className="text-xs text-[var(--mut)] font-semibold flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ok)]" />
+            <span>Success Rate</span>
+          </div>
           <div className="text-3xl font-bold tabular-nums mt-1.5">{cRate.toFixed(1)}%</div>
           <div className="text-xs text-[var(--mut)] mt-2">
             <Link to="/executions?status=error" className="text-[var(--bad)] font-semibold no-underline">
@@ -196,7 +202,8 @@ export function Dashboard() {
         </div>
 
         <div className="af-card af-card-hover fade-up p-5">
-          <div className="text-xs text-[var(--mut)] font-semibold flex items-center">
+          <div className="text-xs text-[var(--mut)] font-semibold flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-[var(--indigo)]" />
             <span>Avg Latency</span>
             <MetricTooltip text="P95 means 95% of workflow runs finish faster than this duration." />
           </div>
@@ -207,7 +214,8 @@ export function Dashboard() {
         </div>
 
         <div className="af-card af-card-hover fade-up p-5">
-          <div className="text-xs text-[var(--mut)] font-semibold flex items-center">
+          <div className="text-xs text-[var(--mut)] font-semibold flex items-center gap-1.5">
+            <DollarSign className="w-3.5 h-3.5 text-[var(--teal)]" />
             <span>LLM Cost & Savings</span>
             <MetricTooltip text="Two-Tier routing uses GPT-6 Luna (90%) + GPT-6 Sol (10%) vs 100% Sol baseline." />
           </div>

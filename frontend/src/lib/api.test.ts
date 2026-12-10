@@ -34,15 +34,17 @@ describe('formatters and themes', () => {
     expect(formatCurrency(1, 'INR', 84.5)).toBe('₹84.50');
   });
 
-  it('validates all 4 color themes', () => {
+  it('validates all 6 color themes', () => {
     expect(THEMES.map((t) => t.id)).toEqual([
       'oceanic-dark',
-      'maritime-light',
       'aurora-night',
+      'obsidian-emerald',
+      'maritime-light',
       'solar-contrast',
+      'pearl-rose',
     ]);
-    expect(isValidTheme('aurora-night')).toBe(true);
-    expect(isValidTheme('solar-contrast')).toBe(true);
+    expect(isValidTheme('obsidian-emerald')).toBe(true);
+    expect(isValidTheme('pearl-rose')).toBe(true);
     expect(isValidTheme('invalid-theme')).toBe(false);
   });
 });
