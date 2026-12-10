@@ -31,15 +31,7 @@ export const api = axios.create({
   withCredentials: false,
 });
 
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('af_token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
-
-const RETRY_DELAYS_MS = [2500, 5000];
+const RETRY_DELAYS_MS = [2000, 4000];
 
 api.interceptors.response.use(
   (res) => res,
@@ -62,11 +54,6 @@ api.interceptors.response.use(
       }
     }
 
-    if (status === 401 && !window.location.pathname.startsWith('/login')) {
-      localStorage.removeItem('af_token');
-      localStorage.removeItem('af_user');
-      window.location.href = '/login';
-    }
     return Promise.reject(err);
   }
 );

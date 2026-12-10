@@ -4,16 +4,57 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Play, Save, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 
+const SHIP_MANUAL_DEMO = {
+  requestId: 'ship-manual-001',
+  customerName: 'Chief Engineer',
+  email: 'chief.eng@agenticfoundry.org',
+  subject: 'Main Engine Turbocharger Overhaul Spec',
+  message: 'Extract parts and maintenance intervals for vessel MV Horizon.',
+  category: 'technical',
+  vesselName: 'MV Horizon',
+  manualSection: 'Section 4.2 - Turbocharger Maintenance',
+  equipmentCode: 'ME-TC-904',
+  documentText: 'Inspect turbine blades every 2,000 running hours; replace oil seal ring P/N 4481-B.',
+};
+
+const SCENARIOS = [
+  {
+    label: 'Duplicate Billing Charge',
+    customerName: 'Sanjay Murugadoss',
+    email: 'sanjay@example.com',
+    subject: 'Duplicate payment charged twice',
+    message: 'My payment failed twice and I was charged twice on my card. Urgent!',
+    category: 'billing',
+  },
+  {
+    label: 'Engine Sensor API 500',
+    customerName: 'Fleet Ops',
+    email: 'ops@agenticfoundry.org',
+    subject: 'API timeout error 500 on telemetry',
+    message: 'Production sensor ingestion API is returning 500 timeout errors.',
+    category: 'technical',
+  },
+  {
+    label: 'Account Lockout',
+    customerName: 'Marine Officer',
+    email: 'officer@agenticfoundry.org',
+    subject: 'Locked out of portal',
+    message: 'Unable to reset MFA token for vessel dashboard.',
+    category: 'account',
+  },
+];
+
 export function RunWorkflowPage() {
   const qc = useQueryClient();
   const [workflowId, setWorkflowId] = useState('');
-  const [mode, setMode] = useState<'direct' | 'ticket' | 'custom'>('ticket');
-  const [customerName, setCustomerName] = useState('');
-  const [email, setEmail] = useState('');
+  const [mode, setMode] = useState<'ticket' | 'manual' | 'custom'>('ticket');
+  const [customerName, setCustomerName] = useState('Sanjay Murugadoss');
+  const [email, setEmail] = useState('sanjay@example.com');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
-  const [category, setCategory] = useState('General');
-  const [customJson, setCustomJson] = useState('{\n  "test": true\n}');
+  const [category, setCategory] = useState('general');
+  const [manualJson, setManualJson] = useState(JSON.stringify(SHIP_MANUAL_DEMO, null, 2));
+  const [customJson, setCustomJson] = useState('{\n  "test": true,\n  "requestId": "custom-001"\n}');
   const [presetName, setPresetName] = useState('');
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<any>(null);
@@ -30,8 +71,8 @@ export function RunWorkflowPage() {
   });
 
   const buildPayload = () => {
-    if (mode === 'direct') return { test: true };
     if (mode === 'ticket') return { customerName, email, subject, message, category };
+    if (mode === 'manual') return JSON.parse(manualJson);
     return JSON.parse(customJson);
   };
 
@@ -51,7 +92,7 @@ export function RunWorkflowPage() {
     try {
       const res = await api.post('/workflows/run', {
         workflow_id: workflowId || undefined,
-        mode,
+        mode: mode === 'ticket' ? 'ticket' : 'json',
         payload,
       });
       setResult({
@@ -61,6 +102,7 @@ export function RunWorkflowPage() {
       });
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['metrics'] }),
+        qc.invalidateQueries({ queryKey: ['metrics-badge'] }),
         qc.invalidateQueries({ queryKey: ['executions'] }),
         qc.invalidateQueries({ queryKey: ['alerts'] }),
         qc.invalidateQueries({ queryKey: ['health'] }),
@@ -84,23 +126,20 @@ export function RunWorkflowPage() {
     await api.post('/presets', {
       workflow_id: workflowId || undefined,
       name: presetName.trim(),
-      mode,
+      mode: mode === 'ticket' ? 'ticket' : 'json',
       payload,
     });
     setPresetName('');
     await qc.invalidateQueries({ queryKey: ['presets'] });
   };
 
-  const loadPreset = (p: any) => {
-    setMode(p.mode === 'custom' ? 'custom' : p.mode === 'direct' ? 'direct' : 'ticket');
-    if (p.mode === 'ticket' && p.payload) {
-      setCustomerName(p.payload.customerName || '');
-      setEmail(p.payload.email || '');
-      setSubject(p.payload.subject || '');
-      setMessage(p.payload.message || '');
-      setCategory(p.payload.category || 'General');
-    } else if (p.mode === 'custom') {
-      setCustomJson(JSON.stringify(p.payload || {}, null, 2));
+  const formatEditorJson = () => {
+    try {
+      if (mode === 'manual') setManualJson(JSON.stringify(JSON.parse(manualJson), null, 2));
+      if (mode === 'custom') setCustomJson(JSON.stringify(JSON.parse(customJson), null, 2));
+      setError('');
+    } catch {
+      setError('Cannot format: invalid JSON syntax.');
     }
   };
 
@@ -110,7 +149,7 @@ export function RunWorkflowPage() {
         <h2 className="text-base font-bold">Run Workflow Studio</h2>
 
         <select value={workflowId} onChange={(e) => setWorkflowId(e.target.value)} className="cosmos-input w-full text-xs">
-          <option value="">Default configured webhook</option>
+          <option value="">AgenticFoundry - Smart Support & Automation (Default)</option>
           {workflows.map((w: any) => (
             <option key={w.id} value={w.id}>{w.name}</option>
           ))}
@@ -120,7 +159,22 @@ export function RunWorkflowPage() {
           <div className="flex flex-wrap gap-1.5">
             {presets.map((p: any) => (
               <div key={p.id} className="inline-flex items-center gap-1 cosmos-input text-[11px] py-1">
-                <button onClick={() => loadPreset(p)} className="font-semibold hover:text-[var(--brand)]">
+                <button
+                  onClick={() => {
+                    if (p.mode === 'ticket' && p.payload) {
+                      setMode('ticket');
+                      setCustomerName(p.payload.customerName || '');
+                      setEmail(p.payload.email || '');
+                      setSubject(p.payload.subject || '');
+                      setMessage(p.payload.message || '');
+                      setCategory(p.payload.category || 'general');
+                    } else {
+                      setMode('custom');
+                      setCustomJson(JSON.stringify(p.payload || {}, null, 2));
+                    }
+                  }}
+                  className="font-semibold hover:text-[var(--brand)]"
+                >
                   {p.name}
                 </button>
                 <button
@@ -137,8 +191,12 @@ export function RunWorkflowPage() {
           </div>
         )}
 
-        <div className="flex gap-2">
-          {(['ticket', 'direct', 'custom'] as const).map((m) => (
+        <div className="flex flex-wrap gap-2">
+          {([
+            ['ticket', 'Support Ticket / Maintenance'],
+            ['manual', 'Ship Manual Demo'],
+            ['custom', 'Custom JSON'],
+          ] as const).map(([m, label]) => (
             <button
               key={m}
               onClick={() => setMode(m)}
@@ -146,39 +204,58 @@ export function RunWorkflowPage() {
                 mode === m ? 'border-[var(--brand)] text-[var(--brand)]' : ''
               }`}
             >
-              {m === 'ticket' ? 'Support Ticket' : m === 'direct' ? 'No input / Direct' : 'Custom JSON'}
+              {label}
             </button>
           ))}
         </div>
 
         {mode === 'ticket' && (
           <div className="space-y-2.5">
-            <input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Customer Name" className="cosmos-input w-full text-xs" />
+            <div className="flex flex-wrap gap-1.5">
+              {SCENARIOS.map((sc) => (
+                <button
+                  key={sc.label}
+                  type="button"
+                  onClick={() => {
+                    setCustomerName(sc.customerName);
+                    setEmail(sc.email);
+                    setSubject(sc.subject);
+                    setMessage(sc.message);
+                    setCategory(sc.category);
+                  }}
+                  className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--card2)] border border-[var(--bd)] hover:border-[var(--brand)] cursor-pointer"
+                >
+                  {sc.label}
+                </button>
+              ))}
+            </div>
+            <input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Customer / Engineer Name" className="cosmos-input w-full text-xs" />
             <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="cosmos-input w-full text-xs" />
             <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" className="cosmos-input w-full text-xs" />
-            <textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Message" rows={3} className="cosmos-input w-full text-xs" />
+            <textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Message / Equipment Details" rows={3} className="cosmos-input w-full text-xs" />
             <select value={category} onChange={(e) => setCategory(e.target.value)} className="cosmos-input w-full text-xs">
-              <option value="General">General</option>
-              <option value="Billing">Billing</option>
-              <option value="Technical">Technical</option>
-              <option value="Sales">Sales</option>
+              <option value="general">General</option>
+              <option value="billing">Billing</option>
+              <option value="technical">Technical</option>
+              <option value="account">Account</option>
             </select>
           </div>
         )}
 
-        {mode === 'direct' && (
-          <div className="text-xs text-[var(--mut)] p-3 rounded-lg bg-[var(--bg)] border border-[var(--bd)]">
-            Sends a direct trigger payload (<code>{`{ "test": true }`}</code>) to the configured webhook.
+        {(mode === 'manual' || mode === 'custom') && (
+          <div className="space-y-2">
+            <div className="flex justify-end">
+              <button type="button" onClick={formatEditorJson} className="text-[11px] text-[var(--brand)] font-semibold cursor-pointer">
+                Format JSON
+              </button>
+            </div>
+            <textarea
+              value={mode === 'manual' ? manualJson : customJson}
+              onChange={(e) => (mode === 'manual' ? setManualJson(e.target.value) : setCustomJson(e.target.value))}
+              rows={9}
+              className="cosmos-input w-full font-mono text-xs"
+            />
           </div>
-        )}
-
-        {mode === 'custom' && (
-          <textarea
-            value={customJson}
-            onChange={(e) => setCustomJson(e.target.value)}
-            rows={7}
-            className="cosmos-input w-full font-mono text-xs"
-          />
         )}
 
         <div className="flex gap-2">
@@ -216,11 +293,11 @@ export function RunWorkflowPage() {
                   to={`/executions/${result.executionId}`}
                   className="text-xs font-semibold text-[var(--brand)] no-underline"
                 >
-                  Inspect Execution #{result.executionId} ›
+                  View result #{result.executionId} ›
                 </Link>
               )}
             </div>
-            <pre className="font-mono text-xs bg-[var(--bg)] p-3 rounded-lg overflow-x-auto">
+            <pre className="font-mono text-xs bg-[var(--card2)] p-3 rounded-lg overflow-x-auto">
               {JSON.stringify(result.output, null, 2)}
             </pre>
           </>

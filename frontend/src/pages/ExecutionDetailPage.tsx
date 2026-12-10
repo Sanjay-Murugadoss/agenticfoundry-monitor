@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Copy, Download, ExternalLink, RotateCcw } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, Flag, RotateCcw } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 
 export function ExecutionDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const [tab, setTab] = useState<'formatted' | 'json'>('formatted');
   const [selectedNode, setSelectedNode] = useState<any | null>(null);
   const [retryMsg, setRetryMsg] = useState('');
+  const [copied, setCopied] = useState(false);
 
   const { data: ex, isLoading } = useQuery({
     queryKey: ['execution', id],
@@ -34,6 +37,13 @@ export function ExecutionDetailPage() {
 
   const handleCopy = () => {
     navigator.clipboard.writeText(JSON.stringify(ex.output ?? {}, null, 2));
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleReview = async (status: 'approved' | 'pending') => {
+    await api.patch(`/executions/${ex.id}/review`, { status });
+    await qc.invalidateQueries();
   };
 
   const handleDownload = () => {
@@ -64,11 +74,17 @@ export function ExecutionDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button onClick={() => handleReview('approved')} className="cosmos-input text-xs font-semibold text-[var(--ok)] flex items-center gap-1 cursor-pointer">
+            <Check className="w-3.5 h-3.5" /> Approve
+          </button>
+          <button onClick={() => handleReview('pending')} className="cosmos-input text-xs font-semibold text-[var(--warn)] flex items-center gap-1 cursor-pointer">
+            <Flag className="w-3.5 h-3.5" /> Flag for Review
+          </button>
           <button onClick={handleRetry} className="cosmos-input text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
-            <RotateCcw className="w-3.5 h-3.5" /> Re-run in n8n
+            <RotateCcw className="w-3.5 h-3.5" /> Re-run
           </button>
           <a
-            href={ex.n8n_url}
+            href={ex.openInN8nUrl || ex.n8n_url}
             target="_blank"
             rel="noreferrer"
             className="af-btn-pri px-3 py-1.5 text-xs flex items-center gap-1.5 no-underline"
@@ -167,7 +183,7 @@ export function ExecutionDetailPage() {
           </div>
           <div className="flex gap-2">
             <button onClick={handleCopy} className="cosmos-input text-xs flex items-center gap-1 cursor-pointer">
-              <Copy className="w-3.5 h-3.5" /> Copy
+              <Copy className="w-3.5 h-3.5" /> {copied ? '✔ Copied' : 'Copy'}
             </button>
             <button onClick={handleDownload} className="cosmos-input text-xs flex items-center gap-1 cursor-pointer">
               <Download className="w-3.5 h-3.5" /> Download

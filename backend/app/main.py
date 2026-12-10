@@ -6,7 +6,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.config import get_settings, parse_cors_origins
+from sqlalchemy import text
+from app.config import get_settings
 from app.db import Base, SessionLocal, engine
 from app.routers import (
     access,
@@ -44,10 +45,29 @@ async def _background_sync_loop() -> None:
         await asyncio.sleep(interval)
 
 
+def _ensure_review_columns() -> None:
+    """Safely add review_status and reviewer_notes to existing tables on upgrade."""
+    try:
+        with engine.begin() as conn:
+            dialect = engine.dialect.name
+            if dialect == "postgresql":
+                conn.execute(text("ALTER TABLE executions ADD COLUMN IF NOT EXISTS review_status VARCHAR(30)"))
+                conn.execute(text("ALTER TABLE executions ADD COLUMN IF NOT EXISTS reviewer_notes TEXT"))
+            else:
+                cols = {r[1] for r in conn.execute(text("PRAGMA table_info(executions)")).fetchall()}
+                if "review_status" not in cols:
+                    conn.execute(text("ALTER TABLE executions ADD COLUMN review_status VARCHAR(30)"))
+                if "reviewer_notes" not in cols:
+                    conn.execute(text("ALTER TABLE executions ADD COLUMN reviewer_notes TEXT"))
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     global _bg_task
     Base.metadata.create_all(bind=engine)
+    _ensure_review_columns()
     db = SessionLocal()
     try:
         ensure_seeded(db)
@@ -77,8 +97,7 @@ app = FastAPI(
 cfg = get_settings()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=parse_cors_origins(cfg.FRONTEND_URL),
-    allow_origin_regex=r"^https://([a-zA-Z0-9-]+\.)?onrender\.com$|^http://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_origins=["*"],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],

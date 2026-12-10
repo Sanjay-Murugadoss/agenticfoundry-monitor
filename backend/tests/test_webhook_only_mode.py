@@ -88,6 +88,11 @@ def test_run_workflow_persists_nested_execution_metrics_and_retry(client):
         assert r.status_code == 200
         assert r.json()["executionId"] == "13"
 
+    # Fallout review endpoint
+    rev = client.patch("/api/executions/12/review", json={"status": "approved", "reviewerNotes": "Looks good"})
+    assert rev.status_code == 200
+    assert rev.json()["review_status"] == "approved"
+
 
 def test_webhook_ingest_secret_and_storage(client):
     db = SessionLocal()

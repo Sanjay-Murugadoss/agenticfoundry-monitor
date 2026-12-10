@@ -26,6 +26,12 @@ export function SettingsPage() {
     enabled: tab === 'diagnostics',
   });
 
+  const { data: activityLogs = [] } = useQuery({
+    queryKey: ['settings-activity'],
+    queryFn: async () => (await api.get('/activity')).data,
+    enabled: tab === 'diagnostics',
+  });
+
   useEffect(() => {
     if (settings) {
       setForm({
@@ -158,16 +164,42 @@ export function SettingsPage() {
       )}
 
       {tab === 'diagnostics' && (
-        <div className="af-card p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-[var(--mut)]">Live System Diagnostics</h3>
-            <button onClick={downloadBundle} className="cosmos-input text-xs flex items-center gap-1.5 cursor-pointer">
-              <Download className="w-3.5 h-3.5" /> Download Sanitized Diagnostic Bundle (.json)
-            </button>
+        <div className="space-y-4">
+          <div className="af-card p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold text-[var(--mut)]">Live System Diagnostics</h3>
+              <button onClick={downloadBundle} className="cosmos-input text-xs flex items-center gap-1.5 cursor-pointer">
+                <Download className="w-3.5 h-3.5" /> Download Diagnostic Report (.json)
+              </button>
+            </div>
+            <pre className="font-mono text-xs bg-[var(--card2)] p-3 rounded-lg overflow-x-auto">
+              {JSON.stringify(diagnostics ?? {}, null, 2)}
+            </pre>
           </div>
-          <pre className="font-mono text-xs bg-[var(--bg)] p-3 rounded-lg overflow-x-auto">
-            {JSON.stringify(diagnostics ?? {}, null, 2)}
-          </pre>
+
+          <div className="af-card p-5 space-y-3">
+            <h3 className="text-xs font-semibold text-[var(--mut)]">Recent Activity Log (7-day auto-retention)</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="text-[var(--mut)] border-b border-[var(--bd)]">
+                    <th className="py-2 pr-3">When</th>
+                    <th className="py-2 pr-3">Event</th>
+                    <th className="py-2">Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activityLogs.slice(0, 15).map((l: any) => (
+                    <tr key={l.id} className="border-b border-[var(--bd)]/50">
+                      <td className="py-2 pr-3 text-[var(--mut)] tabular-nums">{new Date(l.created_at).toLocaleString()}</td>
+                      <td className="py-2 pr-3 font-mono">{l.event_type}</td>
+                      <td className="py-2">{l.details}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -1,15 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Bell, Command, Menu, RefreshCw, X } from 'lucide-react';
+import { Bell, Command, Download, Menu, RefreshCw, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../lib/api';
-import { useAuth } from '../lib/auth';
+import { api, API_BASE_URL } from '../lib/api';
 import { useSseTelemetry } from '../lib/sse';
 import { AlertsDrawer } from './AlertsDrawer';
 import { CommandPalette } from './CommandPalette';
 
 export function Layout() {
-  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [syncing, setSyncing] = useState(false);
@@ -22,22 +20,30 @@ export function Layout() {
     return saved === 'light' ? 'light' : 'dark';
   });
 
-  useSseTelemetry(Boolean(user));
+  useSseTelemetry(true);
 
-  const { data: health } = useQuery({
+  const { data: health, isFetching: healthFetching } = useQuery({
     queryKey: ['health'],
     queryFn: async () => (await api.get('/health')).data,
     refetchInterval: 60000,
   });
-  const n8nOnline = Boolean(health?.n8n?.connected || health?.n8n?.reachable);
-  const isWebhookMode = (health?.mode || health?.n8n?.mode) === 'webhook_only';
+
+  const { data: metrics } = useQuery({
+    queryKey: ['metrics-badge'],
+    queryFn: async () => (await api.get('/dashboard/metrics', { params: { range: '7d' } })).data,
+    refetchInterval: 60000,
+  });
 
   const { data: alerts = [] } = useQuery({
     queryKey: ['alerts'],
     queryFn: async () => (await api.get('/alerts')).data,
     refetchInterval: 60000,
   });
+
+  const n8nOnline = Boolean(health?.n8n?.connected || health?.n8n?.reachable || health?.n8nConnected);
+  const isWebhookMode = (health?.mode || health?.n8n?.mode) === 'webhook_only';
   const openAlerts = alerts.filter((a: any) => a.status === 'open').length;
+  const reviewCount = Number(metrics?.reviewQueueCount || 0);
 
   useEffect(() => {
     if (theme === 'light') {
@@ -69,51 +75,74 @@ export function Layout() {
     }
   };
 
+  const handleExportCsv = async () => {
+    const res = await fetch(`${API_BASE_URL}/executions/export.csv`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'executions.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const navLinks = [
     { to: '/', label: 'Dashboard', end: true },
     { to: '/executions', label: 'Executions' },
-    { to: '/compare', label: 'Compare' },
     { to: '/run', label: 'Run' },
-    ...(user?.role === 'admin'
-      ? [
-          { to: '/users', label: 'Users' },
-          { to: '/access', label: 'Workflow access' },
-          { to: '/activity', label: 'Activity log' },
-          { to: '/settings', label: 'Settings' },
-        ]
-      : []),
+    { to: '/review', label: 'Fallout Review', badge: reviewCount },
+    { to: '/pipeline', label: 'Agentic Pipeline' },
+    { to: '/settings', label: 'Settings' },
   ];
 
   return (
     <div className="min-h-screen flex flex-col">
       <header className="cosmos-header">
         <div className="cosmos-container py-2 flex items-center justify-between gap-2 h-full">
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             <NavLink to="/" className="font-bold text-base tracking-tight flex items-center gap-1.5 no-underline">
               <span className="af-gt text-base">⬡ AgenticFoundry</span>
               <span className="hidden lg:inline text-[11px] font-semibold opacity-70">Monitor</span>
-              <span
-                className="af-live ml-1"
-                style={{ backgroundColor: n8nOnline ? 'var(--ok)' : 'var(--bad)' }}
-                title={n8nOnline ? (isWebhookMode ? 'LIVE · WEBHOOK TELEMETRY' : 'Connected') : 'Offline'}
-              />
             </NavLink>
+            <span
+              className="hidden sm:inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[var(--bd)]"
+              title={n8nOnline ? (isWebhookMode ? 'LIVE · WEBHOOK TELEMETRY' : 'Connected') : 'Waking or Offline'}
+            >
+              <span
+                className="af-live"
+                style={{ backgroundColor: n8nOnline ? 'var(--ok)' : healthFetching ? 'var(--warn)' : 'var(--bad)' }}
+              />
+              <span>
+                {n8nOnline
+                  ? isWebhookMode
+                    ? 'LIVE · WEBHOOK TELEMETRY'
+                    : 'LIVE · N8N'
+                  : healthFetching
+                  ? 'WAKING SERVER…'
+                  : 'OFFLINE'}
+              </span>
+            </span>
 
-            <nav className="hidden md:flex items-center gap-0.5">
+            <nav className="hidden md:flex items-center gap-0.5 ml-2">
               {navLinks.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
                   end={item.end}
                   className={({ isActive }) =>
-                    `px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                    `px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap flex items-center gap-1.5 ${
                       isActive
                         ? 'bg-[var(--brand)]/15 text-[var(--brand)]'
                         : 'text-[var(--mut)] hover:text-[var(--tx)]'
                     }`
                   }
                 >
-                  {item.label}
+                  <span>{item.label}</span>
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span className="bg-[var(--warn)]/20 text-[var(--warn)] text-[10px] font-bold px-1.5 py-0.2 rounded-full">
+                      {item.badge}
+                    </span>
+                  )}
                 </NavLink>
               ))}
             </nav>
@@ -127,6 +156,15 @@ export function Layout() {
             >
               <Command className="w-3 h-3" />
               <span>K</span>
+            </button>
+
+            <button
+              onClick={handleExportCsv}
+              className="cosmos-input hidden lg:flex items-center gap-1 text-xs font-semibold cursor-pointer hover:border-[var(--brand)]"
+              title="Export CSV"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>CSV</span>
             </button>
 
             <button
@@ -146,31 +184,19 @@ export function Layout() {
               onClick={handleSync}
               disabled={syncing}
               className="cosmos-input flex items-center gap-1 text-xs font-semibold cursor-pointer hover:border-[var(--brand)]"
-              title="Sync from n8n"
+              title="Sync"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-              <span className="hidden lg:inline">{syncing ? 'Syncing…' : 'Sync'}</span>
+              <span className="hidden xl:inline">{syncing ? 'Syncing…' : 'Sync'}</span>
             </button>
 
             <button
               onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
               className="cosmos-input text-xs cursor-pointer"
-              title="Toggle theme"
+              title="Toggle Maritime Light / Oceanic Dark theme"
               aria-label="Toggle theme"
             >
               {theme === 'dark' ? '☀️' : '🌙'}
-            </button>
-
-            <span className="hidden xl:inline text-xs text-[var(--mut)] px-1.5">{user?.name}</span>
-
-            <button
-              onClick={() => {
-                logout();
-                navigate('/login');
-              }}
-              className="cosmos-input text-xs font-semibold cursor-pointer hover:border-[var(--bad)]"
-            >
-              Sign out
             </button>
 
             <button
@@ -192,7 +218,7 @@ export function Layout() {
                 end={item.end}
                 onClick={() => setMobileOpen(false)}
                 className={({ isActive }) =>
-                  `px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                  `px-3 py-2 min-h-[44px] flex items-center rounded-lg text-xs font-semibold ${
                     isActive ? 'bg-[var(--brand)]/15 text-[var(--brand)]' : 'text-[var(--mut)]'
                   }`
                 }

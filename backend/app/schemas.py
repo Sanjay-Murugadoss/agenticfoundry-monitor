@@ -46,6 +46,11 @@ class AlertActionRequest(BaseModel):
     action: str  # acknowledge | resolve
 
 
+class ReviewExecutionRequest(BaseModel):
+    status: str  # approved | rejected | pending
+    reviewerNotes: Optional[str] = None
+
+
 class ModelPricingRequest(BaseModel):
     model_name: str
     prompt_price_per_1m: float

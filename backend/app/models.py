@@ -78,6 +78,8 @@ class Execution(Base):
 
     is_anomaly = Column(Boolean, nullable=False, default=False)
     anomaly_reason = Column(String(255), nullable=True)
+    review_status = Column(String(30), nullable=True)  # pending | approved | rejected
+    reviewer_notes = Column(Text, nullable=True)
     has_full_data = Column(Boolean, nullable=False, default=False)
     synced_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 

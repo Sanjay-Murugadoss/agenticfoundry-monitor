@@ -15,6 +15,7 @@ from app.config import is_api_key_configured
 from app.db import get_db
 from app.models import Execution, User
 from app.routers.workflows import _record_webhook_execution, _resolve_workflow
+from app.schemas import ReviewExecutionRequest
 from app.security import (
     assert_workflow_access,
     get_allowed_workflow_ids,
@@ -56,7 +57,13 @@ def _filter_executions_query(
     if workflow_id:
         q = q.filter(Execution.workflow_id == workflow_id)
     if status_filter and status_filter != "all":
-        q = q.filter(Execution.status == status_filter)
+        if status_filter == "needs_review":
+            q = q.filter(
+                (Execution.review_status == "pending")
+                | ((Execution.review_status.is_(None)) & ((Execution.status == "error") | (Execution.is_anomaly.is_(True))))
+            )
+        else:
+            q = q.filter(Execution.status == status_filter)
     if mode_filter and mode_filter != "all":
         q = q.filter(Execution.mode == mode_filter)
     if only_anomalies:
@@ -106,6 +113,8 @@ def list_executions(
                 "mode": e.mode,
                 "is_anomaly": e.is_anomaly,
                 "anomaly_reason": e.anomaly_reason,
+                "review_status": e.review_status,
+                "reviewer_notes": e.reviewer_notes,
                 "started_at": _ensure_utc(e.started_at).isoformat() if e.started_at else None,
                 "duration_ms": e.duration_ms,
                 "total_tokens": e.total_tokens,
@@ -197,6 +206,8 @@ def get_execution_detail(
         "mode": e.mode,
         "is_anomaly": e.is_anomaly,
         "anomaly_reason": e.anomaly_reason,
+        "review_status": e.review_status,
+        "reviewer_notes": e.reviewer_notes,
         "started_at": _ensure_utc(e.started_at).isoformat() if e.started_at else None,
         "stopped_at": _ensure_utc(e.stopped_at).isoformat() if e.stopped_at else None,
         "duration_ms": e.duration_ms,
@@ -213,6 +224,28 @@ def get_execution_detail(
         "n8n_url": n8n_url,
         "openInN8nUrl": n8n_url,
     }
+
+
+@router.patch("/{execution_id}/review")
+def review_execution(
+    execution_id: str,
+    body: ReviewExecutionRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    e = db.query(Execution).filter(Execution.id == execution_id).first()
+    if not e:
+        raise HTTPException(status_code=404, detail="Execution not found")
+    if body.status not in ("approved", "rejected", "pending"):
+        raise HTTPException(status_code=400, detail="Invalid review status")
+    e.review_status = body.status
+    if body.reviewerNotes is not None:
+        e.reviewer_notes = body.reviewerNotes
+    db.commit()
+    event = "review_approved" if body.status == "approved" else "review_rejected"
+    log_activity(db, event, f"Marked execution #{execution_id} as {body.status}", user=current_user, ip_address=get_client_ip(request))
+    return {"ok": True, "id": e.id, "review_status": e.review_status, "reviewer_notes": e.reviewer_notes}
 
 
 @router.post("/{execution_id}/retry")

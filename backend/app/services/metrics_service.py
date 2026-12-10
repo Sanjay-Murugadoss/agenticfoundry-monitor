@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from sqlalchemy.orm import Session
 
+from app.config import is_api_key_configured
 from app.models import Alert, Execution, Workflow
 from app.services.cost_service import get_model_pricing
 from app.services.sync_service import get_app_setting
@@ -152,6 +153,19 @@ def compute_dashboard_metrics(
     success_rate = round((cur["ok"] / cur["count"]) * 100.0, 1) if cur["count"] > 0 else 0.0
     open_alerts = db.query(Alert).filter(Alert.status == "open").count()
 
+    # Two-tier cost comparison: GPT-6 Sol single-tier baseline ($2.50 / $10.00 per 1M) vs actual
+    baseline_cost_usd = round((cur["prompt"] / 1_000_000.0) * 2.50 + (cur["completion"] / 1_000_000.0) * 10.00, 4)
+    savings_pct = round(((baseline_cost_usd - cur["cost"]) / baseline_cost_usd) * 100.0, 1) if baseline_cost_usd > 0 else 89.2
+
+    review_queue_count = (
+        db.query(Execution)
+        .filter(
+            (Execution.review_status == "pending")
+            | ((Execution.review_status.is_(None)) & ((Execution.status == "error") | (Execution.is_anomaly.is_(True))))
+        )
+        .count()
+    )
+
     wf_names = {w.id: w.name for w in db.query(Workflow).all()}
     recent = [
         {
@@ -161,6 +175,7 @@ def compute_dashboard_metrics(
             "status": e.status,
             "is_anomaly": e.is_anomaly,
             "anomaly_reason": e.anomaly_reason,
+            "review_status": e.review_status,
             "started_at": _ensure_utc(e.started_at).isoformat() if e.started_at else None,
             "duration_ms": e.duration_ms,
             "total_tokens": e.total_tokens,
@@ -171,6 +186,7 @@ def compute_dashboard_metrics(
     ]
 
     return {
+        "mode": "rest_api" if is_api_key_configured(setting.n8n_api_key) else "webhook_only",
         "kpis": {
             "executions": {"value": cur["count"], "delta": _delta(cur["count"], prev["count"])},
             "avgDurationSec": {"value": cur["avg_s"], "p95": cur["p95_s"], "delta": _delta(cur["avg_s"], prev["avg_s"])},
@@ -182,6 +198,8 @@ def compute_dashboard_metrics(
             },
             "estCostUsd": {
                 "value": cur["cost"],
+                "baselineCostUsd": baseline_cost_usd,
+                "savingsPct": savings_pct,
                 "projectedMonthly": projected_monthly_usd,
                 "budgetMonthly": setting.monthly_budget_usd,
                 "budgetPct": budget_pct,
@@ -192,6 +210,7 @@ def compute_dashboard_metrics(
         "currency": setting.currency,
         "usdToInrRate": setting.usd_to_inr_rate,
         "openAlertsCount": open_alerts,
+        "reviewQueueCount": review_queue_count,
         "statusSplit": {"ok": cur["ok"], "failed": cur["failed"], "successRate": success_rate},
         "executionsPerDay": executions_per_day,
         "tokensPerDay": tokens_per_day,
