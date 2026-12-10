@@ -77,3 +77,17 @@ def test_preset_run_parts_maintenance_knowledge_and_scheduler(client):
     # Dashboard metrics includes vessels readiness strip
     m = client.get("/api/dashboard/metrics?range=7d").json()
     assert len(m["vessels"]) == 3
+
+    # External /api/pipeline/call endpoint
+    ext = client.post("/api/pipeline/call", json={"vesselName": "MV Coral Star", "text": "Replace Valve P/N V-99 (Qty 1, HIGH) Monthly."})
+    assert ext.status_code == 200
+    assert ext.json()["ok"] is True
+
+    # Scheduler GET/POST & Admin routes
+    assert client.get("/api/scheduler").status_code == 200
+    assert client.post("/api/scheduler", json={"enabled": True, "interval_min": 30}).status_code == 200
+    assert client.get("/api/users").status_code == 200
+    assert client.get("/api/access/wf-cargo-pump").status_code == 200
+    assert client.put("/api/access/wf-cargo-pump", json={"user_ids": [2, 3]}).status_code == 200
+    assert client.get("/api/activity").status_code == 200
+    assert client.patch("/api/settings", json={"ticketing_target": "Jira SM"}).status_code == 200

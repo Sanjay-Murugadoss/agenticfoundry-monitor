@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeApiBaseUrl } from './api';
 import { formatCurrency, formatTokens } from './format';
+import { isValidTheme, THEMES } from './theme';
 
 describe('normalizeApiBaseUrl', () => {
   it('falls back to localhost in dev and Render backend in prod when empty', () => {
@@ -25,11 +26,23 @@ describe('normalizeApiBaseUrl', () => {
   });
 });
 
-describe('formatters', () => {
+describe('formatters and themes', () => {
   it('formats tokens and currency', () => {
     expect(formatTokens(1820000)).toBe('1.82M');
     expect(formatTokens(7400)).toBe('7.4K');
     expect(formatCurrency(1.5, 'USD')).toBe('$1.50');
     expect(formatCurrency(1, 'INR', 84.5)).toBe('₹84.50');
+  });
+
+  it('validates all 4 color themes', () => {
+    expect(THEMES.map((t) => t.id)).toEqual([
+      'oceanic-dark',
+      'maritime-light',
+      'aurora-night',
+      'solar-contrast',
+    ]);
+    expect(isValidTheme('aurora-night')).toBe(true);
+    expect(isValidTheme('solar-contrast')).toBe(true);
+    expect(isValidTheme('invalid-theme')).toBe(false);
   });
 });

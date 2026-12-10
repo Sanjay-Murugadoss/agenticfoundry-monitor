@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { Bell, Command, Menu, RefreshCw, X } from 'lucide-react';
+import { Bell, Command, HelpCircle, Menu, Palette, RefreshCw, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { RoleView, useAuth } from '../lib/auth';
+import { isValidTheme, THEMES, ThemeId } from '../lib/theme';
 import { useSseTelemetry } from '../lib/sse';
 import { AlertsDrawer } from './AlertsDrawer';
 import { CommandPalette } from './CommandPalette';
+import { QuickGuideModal } from './QuickGuideModal';
 
 export function Layout() {
   const { roleView, setRoleView, isAdmin } = useAuth();
@@ -15,10 +17,13 @@ export function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
 
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+  const [theme, setTheme] = useState<ThemeId>(() => {
     const saved = localStorage.getItem('af_theme');
-    return saved === 'light' ? 'light' : 'dark';
+    if (saved === 'light') return 'maritime-light';
+    if (isValidTheme(saved)) return saved;
+    return 'oceanic-dark';
   });
 
   useSseTelemetry(true);
@@ -46,11 +51,7 @@ export function Layout() {
   const reviewCount = Number(metrics?.reviewQueueCount || 0);
 
   useEffect(() => {
-    if (theme === 'light') {
-      document.documentElement.setAttribute('data-theme', 'light');
-    } else {
-      document.documentElement.removeAttribute('data-theme');
-    }
+    document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('af_theme', theme);
   }, [theme]);
 
@@ -96,17 +97,17 @@ export function Layout() {
     <div className="min-h-screen flex flex-col">
       <header className="cosmos-header">
         <div className="cosmos-container py-2 flex items-center justify-between gap-2 h-full">
-          <div className="flex items-center gap-2.5 overflow-x-auto">
+          <div className="flex items-center gap-2 overflow-x-auto">
             <NavLink to="/" className="font-bold text-sm tracking-tight flex items-center gap-1.5 no-underline shrink-0">
               <span className="af-gt text-base">⬡ AgenticFoundry</span>
               <span className="hidden xl:inline text-[11px] font-semibold opacity-70">Monitor</span>
             </NavLink>
             <span className="hidden lg:inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[var(--bd)] shrink-0">
               <span className="af-live" style={{ backgroundColor: n8nOnline ? 'var(--ok)' : 'var(--warn)' }} />
-              <span>LIVE · PP-OCR + RENDER ENGINE</span>
+              <span>LIVE · PP-OCRv4</span>
             </span>
 
-            <nav className="hidden md:flex items-center gap-0.5">
+            <nav className="hidden lg:flex items-center gap-0.5">
               {navLinks.map((item) => (
                 <NavLink
                   key={item.to}
@@ -137,7 +138,6 @@ export function Layout() {
               onChange={(e) => setRoleView(e.target.value as RoleView)}
               className="cosmos-input text-[11px] font-semibold py-1"
               aria-label="View as role"
-              title="View as role"
             >
               <option value="Admin">View as: Admin</option>
               <option value="Priya">View as: User (Priya)</option>
@@ -145,9 +145,32 @@ export function Layout() {
               <option value="Anita">View as: User (Anita)</option>
             </select>
 
+            <div className="hidden sm:flex items-center cosmos-input py-0 px-1.5 gap-1">
+              <Palette className="w-3.5 h-3.5 text-[var(--brand)]" />
+              <select
+                value={theme}
+                onChange={(e) => setTheme(e.target.value as ThemeId)}
+                className="bg-transparent text-[11px] font-semibold outline-none py-1 cursor-pointer"
+                aria-label="Color theme"
+              >
+                {THEMES.map((t) => (
+                  <option key={t.id} value={t.id}>{t.label}</option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              onClick={() => setGuideOpen(true)}
+              className="cosmos-input hidden sm:flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+              title="Quick-Start Guide"
+            >
+              <HelpCircle className="w-3.5 h-3.5 text-[var(--brand)]" />
+              <span className="hidden xl:inline">Guide</span>
+            </button>
+
             <button
               onClick={() => setCmdOpen(true)}
-              className="cosmos-input hidden sm:flex items-center gap-1 text-[11px] text-[var(--mut)] cursor-pointer"
+              className="cosmos-input hidden md:flex items-center gap-1 text-[11px] text-[var(--mut)] cursor-pointer"
               title="Command Palette (Ctrl+K)"
             >
               <Command className="w-3 h-3" />
@@ -177,16 +200,7 @@ export function Layout() {
             </button>
 
             <button
-              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-              className="cosmos-input text-xs cursor-pointer"
-              title="Toggle theme"
-              aria-label="Toggle theme"
-            >
-              {theme === 'dark' ? '☀️' : '🌙'}
-            </button>
-
-            <button
-              className="md:hidden cosmos-input p-1.5"
+              className="lg:hidden cosmos-input p-1.5 min-h-[40px]"
               onClick={() => setMobileOpen((o) => !o)}
               aria-label="Toggle menu"
             >
@@ -196,7 +210,7 @@ export function Layout() {
         </div>
 
         {mobileOpen && (
-          <nav className="md:hidden cosmos-container pt-0 pb-3 flex flex-wrap gap-1.5 bg-[var(--card)] border-b border-[var(--bd)]">
+          <nav className="lg:hidden cosmos-container pt-0 pb-3 flex flex-wrap gap-1.5 bg-[var(--card)] border-b border-[var(--bd)]">
             {navLinks.map((item) => (
               <NavLink
                 key={item.to}
@@ -223,9 +237,10 @@ export function Layout() {
       <CommandPalette
         open={cmdOpen}
         onClose={() => setCmdOpen(false)}
-        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onToggleTheme={() => setTheme((t) => (t === 'oceanic-dark' ? 'maritime-light' : 'oceanic-dark'))}
       />
       <AlertsDrawer open={alertsOpen} onClose={() => setAlertsOpen(false)} />
+      <QuickGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 }

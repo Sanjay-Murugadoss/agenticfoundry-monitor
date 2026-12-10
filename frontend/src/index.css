@@ -2,7 +2,8 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+:root,
+:root[data-theme='oceanic-dark'] {
   --bg: #050914;
   --card: #0b1224;
   --card2: #111b36;
@@ -18,25 +19,68 @@
   --bad: #fb7185;
   --warn: #fbbf24;
   --info: #38bdf8;
+  --header-bg: rgba(11, 18, 36, 0.86);
   color-scheme: dark;
 }
 
+:root[data-theme='maritime-light'],
 :root[data-theme='light'] {
   --bg: #f4f7fb;
   --card: #ffffff;
-  --card2: #f8fafc;
+  --card2: #eef3f9;
   --tx: #0f172a;
   --mut: #475569;
-  --bd: #dbe4f0;
+  --bd: #cbd5e1;
   --brand: #0f294a;
   --brand2: #0d9488;
   --brand3: #2563eb;
   --teal: #0d9488;
   --indigo: #2563eb;
-  --ok: #16a34a;
+  --ok: #15803d;
   --bad: #dc2626;
-  --warn: #d97706;
+  --warn: #b45309;
   --info: #0284c7;
+  --header-bg: rgba(255, 255, 255, 0.92);
+  color-scheme: light;
+}
+
+:root[data-theme='aurora-night'] {
+  --bg: #070616;
+  --card: #100e26;
+  --card2: #181538;
+  --tx: #f5f3ff;
+  --mut: #a5b4fc;
+  --bd: #282254;
+  --brand: #c084fc;
+  --brand2: #34d399;
+  --brand3: #818cf8;
+  --teal: #34d399;
+  --indigo: #818cf8;
+  --ok: #34d399;
+  --bad: #fb7185;
+  --warn: #fbbf24;
+  --info: #38bdf8;
+  --header-bg: rgba(16, 14, 38, 0.88);
+  color-scheme: dark;
+}
+
+:root[data-theme='solar-contrast'] {
+  --bg: #ffffff;
+  --card: #f8fafc;
+  --card2: #e2e8f0;
+  --tx: #020617;
+  --mut: #334155;
+  --bd: #94a3b8;
+  --brand: #0369a1;
+  --brand2: #0f766e;
+  --brand3: #1d4ed8;
+  --teal: #0f766e;
+  --indigo: #1d4ed8;
+  --ok: #166534;
+  --bad: #b91c1c;
+  --warn: #92400e;
+  --info: #0369a1;
+  --header-bg: rgba(255, 255, 255, 0.96);
   color-scheme: light;
 }
 
@@ -51,18 +95,12 @@ body {
   line-height: 1.5;
   background-color: var(--bg);
   background-image:
-    radial-gradient(900px 380px at 50% -100px, rgba(56, 189, 248, 0.16), transparent),
-    radial-gradient(rgba(56, 189, 248, 0.08) 1px, transparent 1px);
+    radial-gradient(950px 400px at 50% -110px, rgba(56, 189, 248, 0.14), transparent),
+    radial-gradient(rgba(148, 163, 184, 0.12) 1px, transparent 1px);
   background-size: 100% 100%, 24px 24px;
   color: var(--tx);
   min-height: 100vh;
   overflow-x: hidden;
-}
-
-:root[data-theme='light'] body {
-  background-image:
-    radial-gradient(900px 380px at 50% -100px, rgba(13, 148, 136, 0.10), transparent),
-    radial-gradient(rgba(15, 41, 74, 0.06) 1px, transparent 1px);
 }
 
 .font-mono,
@@ -77,6 +115,11 @@ body {
 :focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
+}
+
+select option {
+  background-color: var(--card);
+  color: var(--tx);
 }
 
 @keyframes fadeUp {
@@ -94,17 +137,13 @@ body {
   top: 0;
   z-index: 40;
   height: 56px;
-  background: rgba(11, 18, 36, 0.85);
+  background: var(--header-bg);
   backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--bd);
 }
 
-:root[data-theme='light'] .cosmos-header {
-  background: rgba(255, 255, 255, 0.90);
-}
-
 .cosmos-container {
-  max-width: 1200px;
+  max-width: 1220px;
   margin: 0 auto;
   padding: 20px;
 }
@@ -119,12 +158,13 @@ body {
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
-:root[data-theme='light'] .af-card,
-:root[data-theme='light'] .cosmos-card {
-  background:
-    linear-gradient(var(--card), var(--card)) padding-box,
-    linear-gradient(135deg, rgba(15, 41, 74, 0.18), rgba(13, 148, 136, 0.14) 50%, rgba(37, 99, 235, 0.18)) border-box;
-  box-shadow: 0 4px 18px -6px rgba(15, 23, 42, 0.06);
+:root[data-theme='maritime-light'] .af-card,
+:root[data-theme='solar-contrast'] .af-card,
+:root[data-theme='maritime-light'] .cosmos-card,
+:root[data-theme='solar-contrast'] .cosmos-card {
+  background: var(--card);
+  border: 1px solid var(--bd);
+  box-shadow: 0 4px 18px -6px rgba(15, 23, 42, 0.08);
 }
 
 .af-card-hover:hover,

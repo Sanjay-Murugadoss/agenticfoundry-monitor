@@ -8,6 +8,7 @@ export function FalloutReviewPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
 
   const { data, isLoading } = useQuery({
     queryKey: ['review-queue'],
@@ -19,7 +20,10 @@ export function FalloutReviewPage() {
   const handleApprove = async (id: string) => {
     setBusyId(id);
     try {
-      await api.patch(`/executions/${id}/review`, { status: 'approved', reviewerNotes: 'Approved by operator' });
+      await api.patch(`/executions/${id}/review`, {
+        status: 'approved',
+        reviewerNotes: notes[id] || 'Approved by operator',
+      });
       await qc.invalidateQueries();
     } finally {
       setBusyId(null);
@@ -29,7 +33,10 @@ export function FalloutReviewPage() {
   const handleRejectAndRerun = async (id: string) => {
     setBusyId(id);
     try {
-      await api.patch(`/executions/${id}/review`, { status: 'rejected', reviewerNotes: 'Rejected and re-run' });
+      await api.patch(`/executions/${id}/review`, {
+        status: 'rejected',
+        reviewerNotes: notes[id] || 'Rejected and re-run',
+      });
       await api.post(`/executions/${id}/retry`);
       await qc.invalidateQueries();
     } finally {
@@ -46,7 +53,7 @@ export function FalloutReviewPage() {
             <span>Fallout & Human Review Queue</span>
           </h1>
           <p className="text-xs text-[var(--mut)] mt-0.5">
-            Executions flagged with errors, anomalies, or pending human sign-off.
+            Executions flagged with low OCR confidence (&lt;82%), anomalies, or errors awaiting engineer sign-off.
           </p>
         </div>
         <span className="cosmos-input text-xs font-semibold">
@@ -66,10 +73,10 @@ export function FalloutReviewPage() {
             {items.map((ex: any) => (
               <div
                 key={ex.id}
-                className="p-4 rounded-xl bg-[var(--card2)] border border-[var(--bd)] flex flex-col md:flex-row md:items-center justify-between gap-3"
+                className="p-4 rounded-xl bg-[var(--card2)] border border-[var(--bd)] flex flex-col lg:flex-row lg:items-center justify-between gap-3"
               >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
+                <div className="space-y-1 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       onClick={() => navigate(`/executions/${ex.id}`)}
                       className="font-mono text-xs font-bold text-[var(--brand)] hover:underline"
@@ -87,6 +94,12 @@ export function FalloutReviewPage() {
                   <div className="text-[11px] text-[var(--mut)] font-mono">
                     {ex.started_at ? new Date(ex.started_at).toLocaleString() : '—'} · {(ex.duration_ms / 1000).toFixed(2)}s · {ex.total_tokens} tokens
                   </div>
+                  <input
+                    value={notes[ex.id] || ''}
+                    onChange={(e) => setNotes((prev) => ({ ...prev, [ex.id]: e.target.value }))}
+                    placeholder="Add optional reviewer note or correction…"
+                    className="cosmos-input text-xs w-full max-w-md mt-1.5"
+                  />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -95,7 +108,7 @@ export function FalloutReviewPage() {
                     onClick={() => handleApprove(ex.id)}
                     className="cosmos-input text-xs font-semibold text-[var(--ok)] flex items-center gap-1.5 cursor-pointer"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Approve & Close
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Approve & Publish
                   </button>
                   <button
                     disabled={busyId === ex.id}
