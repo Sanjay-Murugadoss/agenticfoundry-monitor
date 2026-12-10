@@ -207,7 +207,7 @@ class PPOCREngine:
             "totalInferenceMs": total_ms,
         }
 
-    def extract_pdf_path(self, file_path: str, max_ocr_pages: int = 12) -> list[dict[str, Any]]:
+    def extract_pdf_path(self, file_path: str, max_ocr_pages: int = 8, max_pages_scan: int = 75) -> list[dict[str, Any]]:
         """Memory-safe disk-backed PDF extraction for 100-400 MB manuals on 512 MB Render."""
         pages: list[dict[str, Any]] = []
         ocr_used = 0
@@ -216,8 +216,14 @@ class PPOCREngine:
 
             reader = PdfReader(file_path)
             total_pages = len(reader.pages)
-            for idx, page in enumerate(reader.pages, start=1):
+            indices = list(range(total_pages))
+            if total_pages > max_pages_scan:
+                indices = list(range(60)) + list(range(max(60, total_pages - 15), total_pages))
+
+            for idx in indices:
+                page_num = idx + 1
                 t0 = time.perf_counter()
+                page = reader.pages[idx]
                 txt = (page.extract_text() or "").strip()
                 conf = 0.95 if len(txt) > 40 else 0.80
                 engine = "pypdf-text"
@@ -238,18 +244,18 @@ class PPOCREngine:
                         pass
 
                 ms = max(1, int((time.perf_counter() - t0) * 1000))
-                if txt or idx <= 5 or idx == total_pages:
+                if txt or page_num <= 5 or page_num == total_pages:
                     pages.append(
                         {
-                            "pageNumber": idx,
-                            "text": txt or f"[Scanned page {idx} of {total_pages}]",
+                            "pageNumber": page_num,
+                            "text": txt or f"[Scanned page {page_num} of {total_pages}]",
                             "confidence": conf,
                             "boxCount": box_count,
                             "inferenceMs": ms,
                             "engine": engine,
                         }
                     )
-                if idx % 25 == 0:
+                if len(pages) % 10 == 0:
                     gc.collect()
         except Exception as exc:
             pages.append(

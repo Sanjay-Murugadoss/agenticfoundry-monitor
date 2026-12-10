@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Copy, Play, Upload, Zap } from 'lucide-react';
 import { api, API_BASE_URL } from '../lib/api';
 
-const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB chunks (safe under Cloudflare 100 MB limit & 512 MB Render RAM)
+const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB chunks (fast & safe under Cloudflare/Render limits)
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -46,21 +46,27 @@ export function RunWorkflowPage() {
     setStatusLabel('Running 6-Agent PP-OCR Pipeline in background…');
     for (let i = 0; i < 120; i++) {
       await new Promise((r) => setTimeout(r, 1500));
-      const detail = (await api.get(`/executions/${executionId}`)).data;
-      if (detail.status !== 'running') {
-        if (detail.status === 'error') {
-          throw new Error(detail.error_message || 'Background pipeline failed.');
+      try {
+        const detail = (await api.get(`/executions/${executionId}`)).data;
+        if (detail.status !== 'running') {
+          if (detail.status === 'error') {
+            throw new Error(detail.error_message || 'Background pipeline failed.');
+          }
+          setResult({
+            ok: true,
+            executionId: detail.id,
+            durationMs: detail.duration_ms,
+            partsCount: detail.output?.partsExtracted?.length || 0,
+            jobsCount: detail.output?.maintenanceJobs?.length || 0,
+            avgConfidence: detail.output?.avgConfidence || 0.9,
+            output: detail.output,
+          });
+          return;
         }
-        setResult({
-          ok: true,
-          executionId: detail.id,
-          durationMs: detail.duration_ms,
-          partsCount: detail.output?.partsExtracted?.length || 0,
-          jobsCount: detail.output?.maintenanceJobs?.length || 0,
-          avgConfidence: detail.output?.avgConfidence || 0.9,
-          output: detail.output,
-        });
-        return;
+      } catch (pollErr: any) {
+        if (pollErr?.response?.status && pollErr.response.status < 500) {
+          throw pollErr;
+        }
       }
     }
     throw new Error('Processing is still running in background. Check Executions page shortly.');
@@ -79,7 +85,7 @@ export function RunWorkflowPage() {
 
     try {
       let res: any;
-      if (file.size > 4 * 1024 * 1024) {
+      if (file.size > 2 * 1024 * 1024) {
         // Chunked upload for large 4 MB - 400 MB files
         const initRes = (
           await api.post('/pipeline/upload/init', {

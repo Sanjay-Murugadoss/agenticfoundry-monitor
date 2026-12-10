@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 import time
@@ -225,12 +226,12 @@ async def run_marine_pipeline(
     t1 = time.perf_counter()
     a1_ms = max(5, int((time.perf_counter() - t1) * 1000))
 
-    # Agent 2: PP-OCR
+    # Agent 2: PP-OCR (run in threadpool so large PDFs never block FastAPI event loop)
     if file_path:
-        ocr_res = PPOCREngine.get_instance().extract_document_path(filename, file_path)
+        ocr_res = await asyncio.to_thread(PPOCREngine.get_instance().extract_document_path, filename, file_path)
     else:
         content_bytes = raw_bytes if raw_bytes is not None else (raw_text or "").encode("utf-8")
-        ocr_res = PPOCREngine.get_instance().extract_document(filename, content_bytes)
+        ocr_res = await asyncio.to_thread(PPOCREngine.get_instance().extract_document, filename, content_bytes)
     a2_ms = max(8, ocr_res["totalInferenceMs"])
     pages = ocr_res["pages"]
 
