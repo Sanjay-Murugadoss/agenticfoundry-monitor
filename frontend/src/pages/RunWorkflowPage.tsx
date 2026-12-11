@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Copy, Play, Upload, Zap } from 'lucide-react';
 import { api, API_BASE_URL, formatApiError } from '../lib/api';
-import { isImageFile, runBrowserOcr } from '../lib/browserOcr';
+import { isImageFile, MAX_PART_BYTES, runBrowserOcr, splitFileInto50MbParts } from '../lib/browserOcr';
 
 const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB chunks (fast & safe under Cloudflare/Render limits)
 
@@ -88,15 +88,25 @@ export function RunWorkflowPage() {
     try {
       let res: any;
       if (browserOcrEnabled && isImageFile(file)) {
-        setStatusLabel(`Running OCR in browser for ${file.name} (0 MB server RAM)…`);
-        const ocr = await runBrowserOcr(file, (pct, st) => {
-          setProgressPct(pct);
-          setStatusLabel(`Browser OCR (${pct}%): ${st}`);
-        });
+        const parts50 = splitFileInto50MbParts(file);
+        const combinedTexts: string[] = [];
+        for (const part of parts50) {
+          setStatusLabel(
+            parts50.length > 1
+              ? `Browser OCR Part ${part.partIndex}/${part.totalParts} (${formatBytes(part.size)}) — 0 MB server RAM…`
+              : `Running OCR in browser for ${file.name} (0 MB server RAM)…`
+          );
+          const ocr = await runBrowserOcr(part.blob, part.filename, (pct, st) => {
+            const overall = Math.round(((part.partIndex - 1 + pct / 100) / part.totalParts) * 100);
+            setProgressPct(overall);
+            setStatusLabel(`Browser OCR (${overall}%): ${st}`);
+          });
+          combinedTexts.push(ocr.text);
+        }
         setStatusLabel('Sending extracted text to 6-Agent Marine Pipeline…');
         res = (
           await api.post('/pipeline/call', {
-            text: ocr.text,
+            text: combinedTexts.join('\n\n'),
             vesselName,
             manualName: file.name,
             ticketingTarget,
@@ -104,38 +114,66 @@ export function RunWorkflowPage() {
         ).data;
         setProgressPct(100);
       } else if (file.size > 2 * 1024 * 1024) {
-        // Chunked upload for large 4 MB - 400 MB files
-        const initRes = (
-          await api.post('/pipeline/upload/init', {
-            filename: file.name,
-            vessel_name: vesselName,
-            ticketing_target: ticketingTarget,
-          })
-        ).data;
-        const uploadId = initRes.uploadId;
-        const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+        // Split files > 50 MB into 50 MB RAM-safe parts, each uploaded in 2 MB chunks
+        const parts50 = splitFileInto50MbParts(file);
+        let lastPartRes: any = null;
+        let totalPartsExtracted = 0;
+        let totalJobsExtracted = 0;
 
-        for (let idx = 0; idx < totalChunks; idx++) {
-          const start = idx * CHUNK_SIZE;
-          const end = Math.min(file.size, start + CHUNK_SIZE);
-          const chunkBlob = file.slice(start, end);
-          const fd = new FormData();
-          fd.append('upload_id', uploadId);
-          fd.append('chunk', chunkBlob, file.name);
-          setStatusLabel(`Uploading chunk ${idx + 1} of ${totalChunks} (${formatBytes(end)} / ${formatBytes(file.size)})…`);
-          await api.post('/pipeline/upload/chunk', fd, { timeout: 120000 });
-          setProgressPct(Math.round(((idx + 1) / totalChunks) * 100));
+        for (const part of parts50) {
+          const partPrefix = parts50.length > 1 ? `[Part ${part.partIndex}/${part.totalParts}] ` : '';
+          const initRes = (
+            await api.post('/pipeline/upload/init', {
+              filename: part.filename,
+              vessel_name: vesselName,
+              ticketing_target: ticketingTarget,
+            })
+          ).data;
+          const uploadId = initRes.uploadId;
+          const totalChunks = Math.ceil(part.size / CHUNK_SIZE);
+
+          for (let idx = 0; idx < totalChunks; idx++) {
+            const start = idx * CHUNK_SIZE;
+            const end = Math.min(part.size, start + CHUNK_SIZE);
+            const chunkBlob = part.blob.slice(start, end);
+            const fd = new FormData();
+            fd.append('upload_id', uploadId);
+            fd.append('chunk', chunkBlob, part.filename);
+            setStatusLabel(
+              `${partPrefix}Uploading chunk ${idx + 1} of ${totalChunks} (${formatBytes(end)} / ${formatBytes(part.size)})…`
+            );
+            await api.post('/pipeline/upload/chunk', fd, { timeout: 120000 });
+            const partPct = (idx + 1) / totalChunks;
+            setProgressPct(Math.round(((part.partIndex - 1 + partPct) / part.totalParts) * 100));
+          }
+
+          setStatusLabel(`${partPrefix}Assembling & running 6-Agent PP-OCR Pipeline…`);
+          const completeRes = (
+            await api.post('/pipeline/upload/complete', {
+              upload_id: uploadId,
+              filename: part.filename,
+              vessel_name: vesselName,
+              ticketing_target: ticketingTarget,
+            })
+          ).data;
+
+          if (completeRes.status === 'running' && completeRes.executionId) {
+            await pollExecutionUntilDone(completeRes.executionId);
+          } else {
+            lastPartRes = completeRes;
+            totalPartsExtracted += completeRes.partsCount || 0;
+            totalJobsExtracted += completeRes.jobsCount || 0;
+          }
         }
 
-        setStatusLabel('Assembling file & starting 6-Agent PP-OCR Pipeline…');
-        res = (
-          await api.post('/pipeline/upload/complete', {
-            upload_id: uploadId,
-            filename: file.name,
-            vessel_name: vesselName,
-            ticketing_target: ticketingTarget,
-          })
-        ).data;
+        if (lastPartRes) {
+          res = {
+            ...lastPartRes,
+            partsCount: totalPartsExtracted || lastPartRes.partsCount,
+            jobsCount: totalJobsExtracted || lastPartRes.jobsCount,
+            splitParts: parts50.length,
+          };
+        }
       } else {
         setStatusLabel(`Uploading ${file.name} (${formatBytes(file.size)})…`);
         const fd = new FormData();
@@ -350,6 +388,13 @@ export function RunWorkflowPage() {
               />
               <span>Run image OCR in browser (Tesseract.js — 0 MB server RAM)</span>
             </label>
+
+            {file && file.size > MAX_PART_BYTES && (
+              <div className="text-[11px] font-semibold text-[var(--brand)] bg-[var(--brand)]/10 border border-[var(--brand)]/30 rounded-lg px-3 py-2">
+                Large file ({formatBytes(file.size)}) — automatically split into{' '}
+                {Math.ceil(file.size / MAX_PART_BYTES)} × 50 MB RAM-safe parts.
+              </div>
+            )}
 
             <div className="flex flex-col sm:flex-row gap-2">
               <button onClick={handleUploadRun} disabled={running} className="af-btn-pri flex-1 py-2.5 text-xs flex items-center justify-center gap-2">

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { normalizeApiBaseUrl } from './api';
 import { formatCurrency, formatTokens } from './format';
 import { isValidTheme, THEMES } from './theme';
+import { MAX_PART_BYTES, splitFileInto50MbParts } from './browserOcr';
 
 describe('normalizeApiBaseUrl', () => {
   it('falls back to localhost in dev and Render backend in prod when empty', () => {
@@ -46,5 +47,21 @@ describe('formatters and themes', () => {
     expect(isValidTheme('obsidian-emerald')).toBe(true);
     expect(isValidTheme('pearl-rose')).toBe(true);
     expect(isValidTheme('invalid-theme')).toBe(false);
+  });
+
+  it('splits files > 50 MB into 50 MB RAM-safe parts without copying', () => {
+    const mockFile = {
+      name: 'huge_manual.pdf',
+      size: 120 * 1024 * 1024,
+      type: 'application/pdf',
+      slice: (start: number, end: number, type?: string) => new Blob([new Uint8Array(0)], { type }) as any,
+    } as unknown as File;
+    const parts = splitFileInto50MbParts(mockFile, MAX_PART_BYTES);
+    expect(parts).toHaveLength(3);
+    expect(parts[0].size).toBe(50 * 1024 * 1024);
+    expect(parts[1].size).toBe(50 * 1024 * 1024);
+    expect(parts[2].size).toBe(20 * 1024 * 1024);
+    expect(parts[0].filename).toBe('huge_manual_part1of3.pdf');
+    expect(parts[2].filename).toBe('huge_manual_part3of3.pdf');
   });
 });

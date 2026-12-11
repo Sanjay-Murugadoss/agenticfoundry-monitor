@@ -1,10 +1,13 @@
 import csv
 import gc
+import os
 import re
 import time
 from typing import Any
 
 from app.services.ocr.provider_registry import get_ocr_provider
+
+SPLIT_THRESHOLD_BYTES = 50 * 1024 * 1024  # 50 MB RAM-safe slice limit
 
 
 def _extract_pdf_fallback_text(file_path: str) -> str:
@@ -192,22 +195,50 @@ def extract_native_document(
         except Exception:
             pass
 
-    # Fallback: plain text / markdown / unknown text
-    with open(file_path, "rb") as f:
-        decoded = f.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
-    chunks = [c.strip() for c in decoded.split("\f") if c.strip()] or [decoded.strip()]
-    pages = [
-        {
-            "page": idx,
-            "pageNumber": idx,
-            "text": chunk,
-            "confidence": 0.98,
-            "needsOcr": False,
-            "box_count": len(chunk.splitlines()),
-            "boxCount": len(chunk.splitlines()),
-            "inferenceMs": 2,
-            "engine": "structured-text",
-        }
-        for idx, chunk in enumerate(chunks[:100], start=1)
-    ]
+    # Fallback: plain text / markdown / unknown text (50 MB slice streaming for large files)
+    file_size = os.path.getsize(file_path) if os.path.exists(file_path) else 0
+    pages = []
+    if file_size > SPLIT_THRESHOLD_BYTES:
+        with open(file_path, "rb") as f:
+            slice_idx = 0
+            while len(pages) < 100:
+                raw_slice = f.read(SPLIT_THRESHOLD_BYTES)
+                if not raw_slice:
+                    break
+                slice_idx += 1
+                decoded = raw_slice[: 2 * 1024 * 1024].decode("utf-8", errors="ignore").strip()
+                if decoded:
+                    pages.append(
+                        {
+                            "page": slice_idx,
+                            "pageNumber": slice_idx,
+                            "text": decoded,
+                            "confidence": 0.96,
+                            "needsOcr": False,
+                            "box_count": len(decoded.splitlines()),
+                            "boxCount": len(decoded.splitlines()),
+                            "inferenceMs": 3,
+                            "engine": "structured-text-50mb-split",
+                        }
+                    )
+                del raw_slice
+                gc.collect()
+    else:
+        with open(file_path, "rb") as f:
+            decoded = f.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
+        chunks = [c.strip() for c in decoded.split("\f") if c.strip()] or [decoded.strip()]
+        pages = [
+            {
+                "page": idx,
+                "pageNumber": idx,
+                "text": chunk,
+                "confidence": 0.98,
+                "needsOcr": False,
+                "box_count": len(chunk.splitlines()),
+                "boxCount": len(chunk.splitlines()),
+                "inferenceMs": 2,
+                "engine": "structured-text",
+            }
+            for idx, chunk in enumerate(chunks[:100], start=1)
+        ]
     return pages, "structured_text"
