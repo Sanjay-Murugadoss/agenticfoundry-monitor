@@ -17,6 +17,15 @@ class Settings(BaseSettings):
     N8N_TICKET_WEBHOOK_URL: str = "https://sanjayagenticfoundry.app.n8n.cloud/webhook/smart-support-ticket"
     N8N_WEBHOOK_SECRET: str = ""
 
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_ENABLED: bool = False
+    GEMINI_DAILY_BUDGET_USD: float = 1.00
+    GEMINI_MAX_OUTPUT_TOKENS: int = 2048
+    GEMINI_MAX_CONCURRENT_REQUESTS: int = 2
+    GEMINI_INPUT_PRICE_PER_1M: float = 0.10
+    GEMINI_OUTPUT_PRICE_PER_1M: float = 0.40
+
 
 _UNCONFIGURED_KEYS = {"", "none", "null", "disabled"}
 

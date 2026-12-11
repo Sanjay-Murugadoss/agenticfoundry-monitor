@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.db import SessionLocal, get_db
 from app.models import ActivityLog, Execution, KnowledgeChunk, MaintenanceJob, SparePart, User, Workflow
 from app.security import get_current_user
+from app.services.gemini_service import gemini_service
 from app.services.pipeline_engine import MARINE_PRESETS, run_marine_pipeline
 from app.services.ppocr_service import generate_sample_manual_png
 from app.services.scheduler_service import trigger_scheduled_cycle
@@ -513,7 +514,7 @@ def list_knowledge_pages(db: Session = Depends(get_db)):
 
 
 @router.post("/api/knowledge/chat")
-def knowledge_chat(body: KnowledgeChatBody, db: Session = Depends(get_db)):
+async def knowledge_chat(body: KnowledgeChatBody, db: Session = Depends(get_db)):
     import math
     from collections import Counter
 
@@ -581,9 +582,26 @@ def knowledge_chat(body: KnowledgeChatBody, db: Session = Depends(get_db)):
         f"• [{c.manual_name} · Page {c.page_number}] ({c.vessel_name}): {c.content[:200]}"
         for _, c in top_scored
     ]
+    answer_text = "Based on the indexed ship manuals:\n" + "\n".join(summary_lines)
+    ai_meta: dict[str, Any] = {"mode": gemini_service.get_testing_mode(), "usageAvailable": False}
+
+    if gemini_service.get_testing_mode() == "live_gemini" and gemini_service.get_status()["configured"]:
+        g_res = await gemini_service.answer_rag_question(body.question, citations)
+        if g_res.get("ok") and g_res.get("text"):
+            answer_text = g_res["text"]
+            ai_meta = {
+                "mode": "live_gemini",
+                "model": g_res.get("model"),
+                "usageAvailable": g_res.get("usageAvailable", False),
+                "inputTokens": g_res.get("inputTokens"),
+                "outputTokens": g_res.get("outputTokens"),
+                "estimatedCostUsd": g_res.get("estimatedCostUsd"),
+            }
+
     return {
-        "answer": "Based on the indexed ship manuals:\n" + "\n".join(summary_lines),
+        "answer": answer_text,
         "citations": citations,
+        "aiMeta": ai_meta,
     }
 
 

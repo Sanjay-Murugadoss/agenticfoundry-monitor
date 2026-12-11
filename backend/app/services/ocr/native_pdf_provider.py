@@ -12,8 +12,9 @@ def _extract_pdf_fallback_text(file_path: str) -> str:
     try:
         with open(file_path, "rb") as f:
             raw = f.read(2 * 1024 * 1024)
-        # Extract printable ASCII runs >= 5 chars (skip raw PDF binary/headers)
-        runs = re.findall(rb"[A-Za-z0-9][A-Za-z0-9\s\.,;:/\-()]{4,}", raw)
+        # Prefer text literals inside (...) first, then general printable ASCII runs
+        paren_runs = re.findall(rb"\(([A-Za-z0-9\s\.,;:/\-]{6,})\)", raw)
+        runs = paren_runs or re.findall(rb"[A-Za-z0-9][A-Za-z0-9\s\.,;:/\-]{4,}", raw)
         filtered = []
         for r in runs:
             s = r.decode("ascii", errors="ignore").strip()

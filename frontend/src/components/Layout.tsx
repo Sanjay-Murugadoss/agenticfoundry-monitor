@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Command,
   FileText,
+  FlaskConical,
   HelpCircle,
   History,
   KeyRound,
@@ -72,6 +73,12 @@ export function Layout() {
     refetchInterval: 60000,
   });
 
+  const { data: testingStatus } = useQuery({
+    queryKey: ['testing-status'],
+    queryFn: async () => (await api.get('/testing/status')).data,
+    refetchInterval: 60000,
+  });
+
   const n8nOnline = Boolean(health?.n8n?.connected || health?.n8n?.reachable || health?.n8nConnected || health?.status === 'ok');
   const openAlerts = alerts.filter((a: any) => a.status === 'open').length;
   const reviewCount = Number(metrics?.reviewQueueCount || 0);
@@ -126,6 +133,7 @@ export function Layout() {
     { to: '/review', label: 'Fallout', icon: ShieldAlert, badge: reviewCount },
     { to: '/knowledge', label: 'Knowledge', icon: MessageSquare },
     { to: '/reports', label: 'Reports', icon: BarChart3 },
+    { to: '/testing', label: 'Testing', icon: FlaskConical },
   ];
 
   const mobileBottomLinks = [
@@ -157,6 +165,16 @@ export function Layout() {
               <span className="af-live" style={{ backgroundColor: n8nOnline ? 'var(--ok)' : 'var(--warn)' }} />
               <span>{n8nOnline ? 'LIVE · PP-OCRv4' : 'CONNECTING…'}</span>
             </span>
+            <NavLink
+              to="/testing"
+              className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border border-[var(--bd)] no-underline"
+              style={{
+                color: testingStatus?.testingMode === 'live_gemini' ? 'var(--brand)' : 'var(--ok)',
+              }}
+              title="Switch Demo / Live Gemini Testing Mode"
+            >
+              {testingStatus?.testingMode === 'live_gemini' ? 'LIVE GEMINI' : 'DEMO / MOCK'}
+            </NavLink>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">

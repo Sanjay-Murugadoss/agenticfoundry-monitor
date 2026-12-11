@@ -10,6 +10,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default:
 const FleetPage = lazy(() => import('./pages/FleetPage').then((m) => ({ default: m.FleetPage })));
 const DocumentsPage = lazy(() => import('./pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage })));
 const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const TestingCentrePage = lazy(() => import('./pages/TestingCentrePage').then((m) => ({ default: m.TestingCentrePage })));
 const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
 const ExecutionsPage = lazy(() => import('./pages/ExecutionsPage').then((m) => ({ default: m.ExecutionsPage })));
 const ExecutionDetailPage = lazy(() => import('./pages/ExecutionDetailPage').then((m) => ({ default: m.ExecutionDetailPage })));
@@ -63,6 +64,7 @@ export function App() {
                   <Route path="/workflows" element={<AgenticPipelinePage />} />
                   <Route path="/pipeline" element={<AgenticPipelinePage />} />
                   <Route path="/reports" element={<ReportsPage />} />
+                  <Route path="/testing" element={<TestingCentrePage />} />
                   <Route path="/admin" element={<AdminOnlyRoute><AdminPage /></AdminOnlyRoute>} />
                   <Route path="/users" element={<AdminOnlyRoute><UsersPage /></AdminOnlyRoute>} />
                   <Route path="/access" element={<AdminOnlyRoute><WorkflowAccessPage /></AdminOnlyRoute>} />

@@ -22,6 +22,7 @@ from app.routers import (
     operations,
     settings as settings_router,
     stream,
+    testing,
     users,
     workflows,
 )
@@ -145,6 +146,7 @@ app.include_router(workflows.router)
 app.include_router(marine.router)
 app.include_router(integrations.router)
 app.include_router(operations.router)
+app.include_router(testing.router)
 app.include_router(dashboard.router)
 app.include_router(executions.router)
 app.include_router(alerts.router)

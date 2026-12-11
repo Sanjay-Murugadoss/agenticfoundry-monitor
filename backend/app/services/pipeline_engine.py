@@ -108,6 +108,7 @@ def _extract_parts_and_jobs(
     jobs: list[dict[str, Any]] = []
 
     pn_regex = re.compile(r"(?:P/N|Part\s*(?:No\.?|#)|PN)[:\s]*([A-Z0-9][A-Z0-9\-]{2,20})", re.IGNORECASE)
+    table_pn_regex = re.compile(r"\b([A-Z]{2,5}-[A-Z0-9]{2,6}(?:-[A-Z0-9]{1,4})?)\b")
 
     for idx, page in enumerate(pages):
         txt = page.get("text") or ""
@@ -120,7 +121,7 @@ def _extract_parts_and_jobs(
             clean = line.strip()
             if not clean:
                 continue
-            matches = pn_regex.findall(clean)
+            matches = pn_regex.findall(clean) or table_pn_regex.findall(clean)
             for m_idx, pn in enumerate(matches):
                 crit = "CRITICAL" if "critical" in clean.lower() else ("HIGH" if "high" in clean.lower() else "STANDARD")
                 qty_match = re.search(r"qty[:\s]*(\d+)", clean, re.IGNORECASE)
