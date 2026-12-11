@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Download, Scale, Send } from 'lucide-react';
 import { api, API_BASE_URL } from '../lib/api';
+import { useDebounce } from '../lib/useDebounce';
 
 export function MarinePartsPage() {
   const qc = useQueryClient();
@@ -12,16 +13,17 @@ export function MarinePartsPage() {
   const [frequency, setFrequency] = useState('all');
   const [engineer, setEngineer] = useState('all');
   const [viewMode, setViewMode] = useState<'list' | 'board' | 'calendar'>('list');
+  const debouncedSearch = useDebounce(search, 250);
 
   const { data: parts = [] } = useQuery({
-    queryKey: ['parts', system, criticality, search],
+    queryKey: ['parts', system, criticality, debouncedSearch],
     queryFn: async () =>
       (
         await api.get('/parts', {
           params: {
             system: system !== 'all' ? system : undefined,
             criticality: criticality !== 'all' ? criticality : undefined,
-            search: search || undefined,
+            search: debouncedSearch || undefined,
           },
         })
       ).data,

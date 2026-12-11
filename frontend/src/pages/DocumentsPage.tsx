@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { FileText, Search, UploadCloud } from 'lucide-react';
 import { api } from '../lib/api';
+import { useDebounce } from '../lib/useDebounce';
 import { EmptyState } from '../components/EmptyState';
 import { MetricCard } from '../components/MetricCard';
 import { SkeletonLoader } from '../components/SkeletonLoader';
@@ -12,11 +13,12 @@ export function DocumentsPage() {
   const [vessel, setVessel] = useState('all');
   const [status, setStatus] = useState('all');
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 250);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['documents', vessel, status, search],
+    queryKey: ['documents', vessel, status, debouncedSearch],
     queryFn: async () =>
-      (await api.get('/documents', { params: { vessel, status, search: search || undefined } })).data,
+      (await api.get('/documents', { params: { vessel, status, search: debouncedSearch || undefined } })).data,
   });
 
   const { data: ocrQuality } = useQuery({
