@@ -104,17 +104,21 @@ export function ExecutionDetailPage() {
       <div className="af-bento">
         <div className="af-card p-4">
           <div className="text-xs text-[var(--mut)]">Total Tokens</div>
-          <div className="text-xl font-bold font-mono mt-1">{ex.total_tokens}</div>
+          <div className="text-xl font-bold font-mono mt-1">
+            {ex.total_tokens ? ex.total_tokens : <span className="text-sm text-[var(--mut)]">Usage unavailable</span>}
+          </div>
         </div>
         <div className="af-card p-4">
           <div className="text-xs text-[var(--mut)]">Prompt / Completion</div>
           <div className="text-xl font-bold font-mono mt-1">
-            {ex.prompt_tokens} / {ex.completion_tokens}
+            {ex.total_tokens ? `${ex.prompt_tokens} / ${ex.completion_tokens}` : <span className="text-sm text-[var(--mut)]">Usage unavailable</span>}
           </div>
         </div>
         <div className="af-card p-4">
           <div className="text-xs text-[var(--mut)]">Est. Cost</div>
-          <div className="text-xl font-bold font-mono mt-1">${Number(ex.estimated_cost_usd || 0).toFixed(4)}</div>
+          <div className="text-xl font-bold font-mono mt-1">
+            {ex.total_tokens ? `$${Number(ex.estimated_cost_usd || 0).toFixed(4)}` : <span className="text-sm text-[var(--mut)]">Usage unavailable</span>}
+          </div>
         </div>
         <div className="af-card p-4">
           <div className="text-xs text-[var(--mut)]">Duration</div>

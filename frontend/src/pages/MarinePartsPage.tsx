@@ -11,6 +11,7 @@ export function MarinePartsPage() {
   const [criticality, setCriticality] = useState('all');
   const [frequency, setFrequency] = useState('all');
   const [engineer, setEngineer] = useState('all');
+  const [viewMode, setViewMode] = useState<'list' | 'board' | 'calendar'>('list');
 
   const { data: parts = [] } = useQuery({
     queryKey: ['parts', system, criticality, search],
@@ -198,8 +199,71 @@ export function MarinePartsPage() {
               <option value="Rahul">Rahul</option>
               <option value="Anita">Anita</option>
             </select>
+            <div className="inline-flex rounded-lg border border-[var(--bd)] overflow-hidden ml-auto">
+              {(['list', 'board', 'calendar'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setViewMode(m)}
+                  className={`px-3 py-1.5 text-xs font-semibold capitalize cursor-pointer ${
+                    viewMode === m ? 'bg-[var(--brand)]/20 text-[var(--brand)]' : 'text-[var(--mut)]'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
           </div>
 
+          {viewMode === 'board' ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {(['Scheduled', 'Ticket Dispatched', 'Completed'] as const).map((col) => {
+                const colJobs = jobs.filter((j: any) => j.status === col);
+                return (
+                  <div key={col} className="rounded-xl border border-[var(--bd)] bg-[var(--card2)] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between text-xs font-bold">
+                      <span>{col}</span>
+                      <span className="font-mono text-[var(--brand)]">{colJobs.length}</span>
+                    </div>
+                    {colJobs.map((j: any) => (
+                      <div key={j.id} className="af-card p-3 space-y-1.5 text-xs">
+                        <div className="font-mono font-bold text-[var(--brand)]">{j.job_code}</div>
+                        <div className="font-semibold text-[var(--tx)]">{j.job_title}</div>
+                        <div className="text-[11px] text-[var(--mut)]">{j.vessel_name} · {j.assigned_engineer} · {j.frequency}</div>
+                        {j.status !== 'Completed' && (
+                          <button
+                            onClick={() => updateJob(j.id, 'Completed')}
+                            className="cosmos-input text-[11px] text-[var(--ok)] w-full mt-1 cursor-pointer"
+                          >
+                            Mark Complete
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {colJobs.length === 0 && <div className="text-[11px] text-[var(--mut)]">No jobs</div>}
+                  </div>
+                );
+              })}
+            </div>
+          ) : viewMode === 'calendar' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Annual', '500 Hrs', '4000 Hrs'].map((freq) => {
+                const fJobs = jobs.filter((j: any) => j.frequency === freq);
+                if (fJobs.length === 0) return null;
+                return (
+                  <div key={freq} className="rounded-xl border border-[var(--bd)] bg-[var(--card2)] p-3 space-y-2">
+                    <div className="text-xs font-bold text-[var(--brand)]">{freq} ({fJobs.length})</div>
+                    {fJobs.map((j: any) => (
+                      <div key={j.id} className="af-card p-2.5 text-xs">
+                        <div className="font-semibold">{j.job_title}</div>
+                        <div className="text-[11px] text-[var(--mut)]">{j.assigned_engineer} · {j.status}</div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
@@ -257,6 +321,7 @@ export function MarinePartsPage() {
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
     </div>

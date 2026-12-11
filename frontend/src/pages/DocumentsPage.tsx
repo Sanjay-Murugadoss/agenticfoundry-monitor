@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FileText, Search, UploadCloud } from 'lucide-react';
 import { api } from '../lib/api';
 import { EmptyState } from '../components/EmptyState';
+import { MetricCard } from '../components/MetricCard';
 import { SkeletonLoader } from '../components/SkeletonLoader';
 import { StatusBadge } from '../components/StatusBadge';
 
@@ -16,6 +17,11 @@ export function DocumentsPage() {
     queryKey: ['documents', vessel, status, search],
     queryFn: async () =>
       (await api.get('/documents', { params: { vessel, status, search: search || undefined } })).data,
+  });
+
+  const { data: ocrQuality } = useQuery({
+    queryKey: ['ocr-quality'],
+    queryFn: async () => (await api.get('/ocr/quality')).data,
   });
 
   const items = data?.items || [];
@@ -37,6 +43,31 @@ export function DocumentsPage() {
           <span>Upload Manual</span>
         </Link>
       </div>
+
+      {ocrQuality && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <MetricCard
+            label="Pages Processed"
+            value={ocrQuality.pagesProcessed}
+            sublabel={`${ocrQuality.totalDocuments} document(s)`}
+          />
+          <MetricCard
+            label="Verified Documents"
+            value={ocrQuality.verifiedDocuments}
+            sublabel={`${ocrQuality.needsReviewDocuments} needs review · ${ocrQuality.rejectedDocuments} rejected`}
+          />
+          <MetricCard
+            label="Avg OCR Confidence"
+            value={`${Math.round((ocrQuality.avgConfidence || 0) * 100)}%`}
+            sublabel="Confidence is a heuristic, not 100% accuracy"
+          />
+          <MetricCard
+            label="Failed OCR Jobs"
+            value={ocrQuality.failedJobs}
+            sublabel={`${(ocrQuality.costByProvider || []).length} active provider(s)`}
+          />
+        </div>
+      )}
 
       <div className="af-card p-3.5 flex flex-col sm:flex-row gap-2.5">
         <div className="relative flex-1">

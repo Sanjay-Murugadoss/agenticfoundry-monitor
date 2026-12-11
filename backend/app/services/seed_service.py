@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import (
     AppSetting,
+    Equipment,
     Execution,
     IntegrationConfig,
     KnowledgeChunk,
@@ -324,6 +325,26 @@ def ensure_seeded(db: Session) -> None:
                     endpoint_url=url,
                     config_summary=summary,
                     last_checked_at=datetime.now(timezone.utc),
+                )
+            )
+
+    if db.query(Equipment).count() == 0:
+        seed_eq = [
+            ("MV Pacific Horizon", "Cargo Pump #1", "Shinko Ind.", "KV-350M", "SN-CP-4481", "EQUIPMENT/MACHINERY/CARGO PUMP"),
+            ("MV Pacific Horizon", "Ballast UV Reactor", "Alfa Laval", "PureBallast 3.2", "SN-BWTS-102", "EQUIPMENT/HULL PIPING/BALLAST WATER TREATMENT"),
+            ("MT Ocean Vanguard", "Main Engine Turbocharger", "MAN Energy", "TCR20", "SN-ME-881", "EQUIPMENT/MAIN ENGINE"),
+            ("MV Coral Star", "Inert Gas Scrubber", "Kongsberg Maritime", "IGS-2000", "SN-IGS-55", "EQUIPMENT/INERT GAS SYSTEM"),
+        ]
+        for v_name, e_name, mfg, mdl, sn, sys_cat in seed_eq:
+            db.add(
+                Equipment(
+                    vessel_name=v_name,
+                    name=e_name,
+                    manufacturer=mfg,
+                    model_number=mdl,
+                    serial_number=sn,
+                    equipment_system=sys_cat,
+                    status="operational",
                 )
             )
     db.commit()

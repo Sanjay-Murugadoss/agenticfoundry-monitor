@@ -320,3 +320,17 @@ class ExtractedFieldRecord(Base):
     verification_status = Column(String(30), nullable=False, default="VERIFIED")  # VERIFIED | NEEDS_REVIEW | REJECTED
     review_status = Column(String(30), nullable=False, default="approved")  # approved | pending | rejected
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class Equipment(Base):
+    __tablename__ = "equipment"
+
+    id = Column(Integer, primary_key=True, index=True)
+    vessel_name = Column(String(160), index=True, nullable=False, default="MV Pacific Horizon")
+    name = Column(String(160), nullable=False)
+    manufacturer = Column(String(120), nullable=True)
+    model_number = Column(String(80), nullable=True)
+    serial_number = Column(String(80), nullable=True)
+    equipment_system = Column(String(180), index=True, nullable=False, default="EQUIPMENT/GENERAL")
+    status = Column(String(30), nullable=False, default="operational")
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)

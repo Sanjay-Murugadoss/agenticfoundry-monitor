@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Anchor, FileText, ShieldCheck, Wrench } from 'lucide-react';
+import { Anchor, Cpu, FileText, ShieldCheck, Wrench } from 'lucide-react';
 import { api } from '../lib/api';
 import { SkeletonLoader } from '../components/SkeletonLoader';
 import { StatusBadge } from '../components/StatusBadge';
@@ -33,9 +33,16 @@ export function FleetPage() {
       (await api.get('/documents', { params: { vessel: selectedVessel || 'all' } })).data,
   });
 
+  const { data: eqData } = useQuery({
+    queryKey: ['fleet-equipment', selectedVessel],
+    queryFn: async () =>
+      (await api.get('/equipment', { params: { vessel: selectedVessel || 'all' } })).data,
+  });
+
   const vessels = vesselsData?.items || [];
   const activeVessel = vessels.find((v: any) => v.name === selectedVessel) || vessels[0];
   const docs = docsData?.items || [];
+  const equipment = eqData?.items || [];
 
   return (
     <div className="space-y-4">
@@ -107,9 +114,30 @@ export function FleetPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-2 text-xs">
+              <span className="cosmos-input py-1 px-2.5">Equipment: {equipment.length}</span>
               <span className="cosmos-input py-1 px-2.5">Parts: {parts.length}</span>
               <span className="cosmos-input py-1 px-2.5">Jobs: {jobs.length}</span>
               <span className="cosmos-input py-1 px-2.5">Docs: {docs.length}</span>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-bold text-[var(--mut)] flex items-center gap-1.5">
+              <Cpu className="w-3.5 h-3.5 text-[var(--brand)]" />
+              <span>Equipment Registry</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {equipment.map((eq: any) => (
+                <div key={eq.id} className="rounded-lg border border-[var(--bd)] bg-[var(--card2)] p-3 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[var(--tx)]">{eq.name}</span>
+                    <StatusBadge status={eq.status} />
+                  </div>
+                  <div className="text-[11px] text-[var(--mut)]">{eq.manufacturer} · {eq.modelNumber}</div>
+                  <div className="text-[11px] font-mono text-[var(--brand)]">S/N: {eq.serialNumber}</div>
+                </div>
+              ))}
+              {equipment.length === 0 && <p className="text-xs text-[var(--mut)]">No equipment registered for this vessel.</p>}
             </div>
           </div>
 

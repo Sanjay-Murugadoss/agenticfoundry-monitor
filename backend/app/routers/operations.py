@@ -7,13 +7,16 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import (
     DocumentRecord,
+    Equipment,
     Execution,
     MaintenanceJob,
+    OCRJob,
     SparePart,
     UsageCostRecord,
     User,
@@ -266,3 +269,106 @@ def export_reports_csv(
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="agenticfoundry-operational-report.csv"'},
     )
+
+
+class EquipmentCreateBody(BaseModel):
+    vessel_name: str = "MV Pacific Horizon"
+    name: str
+    manufacturer: Optional[str] = None
+    model_number: Optional[str] = None
+    serial_number: Optional[str] = None
+    equipment_system: str = "EQUIPMENT/GENERAL"
+
+
+@router.get("/equipment")
+def list_equipment(
+    vessel: Optional[str] = None,
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    q = db.query(Equipment)
+    if vessel and vessel != "all":
+        q = q.filter(Equipment.vessel_name == vessel)
+    rows = q.order_by(Equipment.id.asc()).all()
+    return {
+        "items": [
+            {
+                "id": e.id,
+                "vesselName": e.vessel_name,
+                "name": e.name,
+                "manufacturer": e.manufacturer,
+                "modelNumber": e.model_number,
+                "serialNumber": e.serial_number,
+                "equipmentSystem": e.equipment_system,
+                "status": e.status,
+            }
+            for e in rows
+        ]
+    }
+
+
+@router.post("/equipment")
+def create_equipment(
+    body: EquipmentCreateBody,
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    row = Equipment(
+        vessel_name=body.vessel_name,
+        name=body.name.strip(),
+        manufacturer=body.manufacturer,
+        model_number=body.model_number,
+        serial_number=body.serial_number,
+        equipment_system=body.equipment_system,
+        status="operational",
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {
+        "id": row.id,
+        "vesselName": row.vessel_name,
+        "name": row.name,
+        "manufacturer": row.manufacturer,
+        "modelNumber": row.model_number,
+        "serialNumber": row.serial_number,
+        "equipmentSystem": row.equipment_system,
+        "status": row.status,
+    }
+
+
+@router.get("/ocr/quality")
+def get_ocr_quality_dashboard(
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    docs = db.query(DocumentRecord).all()
+    jobs = db.query(OCRJob).all()
+    costs = db.query(UsageCostRecord).all()
+
+    pages_processed = sum(d.page_count or 1 for d in docs)
+    verified_docs = sum(1 for d in docs if d.verification_status == "VERIFIED")
+    needs_review_docs = sum(1 for d in docs if d.verification_status == "NEEDS_REVIEW")
+    rejected_docs = sum(1 for d in docs if d.verification_status == "REJECTED")
+    failed_jobs = sum(1 for j in jobs if j.status == "failed")
+    avg_conf = round(sum(d.avg_confidence or 0.0 for d in docs) / len(docs), 3) if docs else 0.0
+
+    by_provider: dict[str, dict[str, float | int]] = {}
+    for c in costs:
+        prov = c.ocr_provider or "native-pdf"
+        if prov not in by_provider:
+            by_provider[prov] = {"provider": prov, "runs": 0, "pages": 0, "costUsd": 0.0}
+        by_provider[prov]["runs"] = int(by_provider[prov]["runs"]) + 1
+        by_provider[prov]["pages"] = int(by_provider[prov]["pages"]) + int(c.pages_processed or 1)
+        by_provider[prov]["costUsd"] = round(float(by_provider[prov]["costUsd"]) + float(c.llm_cost_usd or 0.0), 5)
+
+    return {
+        "pagesProcessed": pages_processed,
+        "totalDocuments": len(docs),
+        "verifiedDocuments": verified_docs,
+        "needsReviewDocuments": needs_review_docs,
+        "rejectedDocuments": rejected_docs,
+        "failedJobs": failed_jobs,
+        "avgConfidence": avg_conf,
+        "costByProvider": list(by_provider.values()),
+    }

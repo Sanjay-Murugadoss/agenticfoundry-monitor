@@ -121,6 +121,7 @@ export function SettingsPage() {
               <label className="text-xs text-[var(--mut)]">Orchestrator Mode</label>
               <select value={form.orchestrator_mode || 'native_render'} onChange={(e) => setForm({ ...form, orchestrator_mode: e.target.value })} className="cosmos-input w-full text-xs mt-1">
                 <option value="native_render">Native Render (PP-OCR + 6-Agent Engine)</option>
+                <option value="hybrid">Hybrid Mode (Native Render + Optional n8n)</option>
                 <option value="n8n_later">External n8n Cloud</option>
               </select>
             </div>

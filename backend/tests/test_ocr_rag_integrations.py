@@ -171,3 +171,29 @@ def test_integrations_vessels_jobs_and_bm25_rag():
         )
         assert bad_pdf_res.status_code == 200
         assert bad_pdf_res.json()["ok"] is True
+
+        # Equipment Registry (GET + POST)
+        eq_get = client.get("/api/equipment")
+        assert eq_get.status_code == 200
+        assert len(eq_get.json()["items"]) >= 4
+
+        eq_post = client.post(
+            "/api/equipment",
+            json={
+                "vessel_name": "MV Pacific Horizon",
+                "name": "Aux Feed Pump",
+                "manufacturer": "Grundfos",
+                "model_number": "CR-45",
+                "serial_number": "SN-GF-01",
+                "equipment_system": "EQUIPMENT/AUX BOILER",
+            },
+        )
+        assert eq_post.status_code == 200
+        assert eq_post.json()["name"] == "Aux Feed Pump"
+
+        # OCR Quality Dashboard
+        oq_res = client.get("/api/ocr/quality")
+        assert oq_res.status_code == 200
+        oq_data = oq_res.json()
+        assert oq_data["pagesProcessed"] >= 1
+        assert oq_data["totalDocuments"] >= 1
