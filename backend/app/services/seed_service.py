@@ -348,3 +348,8 @@ def ensure_seeded(db: Session) -> None:
                 )
             )
     db.commit()
+
+    if os.getenv("DEMO_AUTO_SEED", "true").lower() in ("1", "true", "yes"):
+        from app.services.mock_data_service import generate_demo_data
+
+        generate_demo_data(db)

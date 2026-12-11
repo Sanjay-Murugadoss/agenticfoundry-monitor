@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Copy, Play, Upload, Zap } from 'lucide-react';
 import { api, API_BASE_URL, formatApiError } from '../lib/api';
+import { isImageFile, runBrowserOcr } from '../lib/browserOcr';
 
 const CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB chunks (fast & safe under Cloudflare/Render limits)
 
@@ -19,6 +20,7 @@ export function RunWorkflowPage() {
   const [vesselName, setVesselName] = useState('MV Pacific Horizon');
   const [sourceConnector, setSourceConnector] = useState('Manual Upload');
   const [ticketingTarget, setTicketingTarget] = useState('Built-in Marine Desk');
+  const [browserOcrEnabled, setBrowserOcrEnabled] = useState(true);
   const [running, setRunning] = useState(false);
   const [progressPct, setProgressPct] = useState<number | null>(null);
   const [statusLabel, setStatusLabel] = useState('');
@@ -85,7 +87,23 @@ export function RunWorkflowPage() {
 
     try {
       let res: any;
-      if (file.size > 2 * 1024 * 1024) {
+      if (browserOcrEnabled && isImageFile(file)) {
+        setStatusLabel(`Running OCR in browser for ${file.name} (0 MB server RAM)…`);
+        const ocr = await runBrowserOcr(file, (pct, st) => {
+          setProgressPct(pct);
+          setStatusLabel(`Browser OCR (${pct}%): ${st}`);
+        });
+        setStatusLabel('Sending extracted text to 6-Agent Marine Pipeline…');
+        res = (
+          await api.post('/pipeline/call', {
+            text: ocr.text,
+            vesselName,
+            manualName: file.name,
+            ticketingTarget,
+          })
+        ).data;
+        setProgressPct(100);
+      } else if (file.size > 2 * 1024 * 1024) {
         // Chunked upload for large 4 MB - 400 MB files
         const initRes = (
           await api.post('/pipeline/upload/init', {
@@ -323,6 +341,15 @@ export function RunWorkflowPage() {
                 {error}
               </div>
             )}
+
+            <label className="flex items-center gap-2 text-xs text-[var(--mut)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={browserOcrEnabled}
+                onChange={(e) => setBrowserOcrEnabled(e.target.checked)}
+              />
+              <span>Run image OCR in browser (Tesseract.js — 0 MB server RAM)</span>
+            </label>
 
             <div className="flex flex-col sm:flex-row gap-2">
               <button onClick={handleUploadRun} disabled={running} className="af-btn-pri flex-1 py-2.5 text-xs flex items-center justify-center gap-2">
